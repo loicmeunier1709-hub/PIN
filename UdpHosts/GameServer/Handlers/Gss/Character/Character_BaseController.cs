@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Numerics;
 using Aero.Protocol;
@@ -580,6 +580,13 @@ public static partial class Character_BaseController
             if (character.TurretControlledBy == turret)
             {
                 character.TurretControlledBy = null;
+            }
+
+            // A deployed turret (anti-personnel...) is driven through the turret-control status effect: take it off too,
+            // otherwise the client keeps the player in the gunner state and the character vanishes after leaving
+            if (turret.Parent is not VehicleEntity)
+            {
+                shard.Abilities.DoRemoveEffect(character, TurretEntity.TurretControlEffectId, shard.CurrentTime);
             }
         }
 
