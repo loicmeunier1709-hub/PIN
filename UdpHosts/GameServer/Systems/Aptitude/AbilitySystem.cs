@@ -481,7 +481,7 @@ public class AbilitySystem
 
         if (commandDef.AbilityId != 0)
         {
-            HandleActivateAbility(shard, source, commandDef.AbilityId, time, targets, execId);
+            HandleActivateAbility(shard, source, commandDef.AbilityId, time, targets, execId, initiate: c => c.FromProximity = true);
         }
 
         if (commandDef.Chain != 0)

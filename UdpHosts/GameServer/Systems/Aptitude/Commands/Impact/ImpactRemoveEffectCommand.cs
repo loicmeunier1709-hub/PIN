@@ -15,7 +15,24 @@ public class ImpactRemoveEffectCommand : Command, ICommand
 
     public override void Execute(Context context, ref CommandResult result)
     {
-        if (Params.EffectId != null)
+        if (Params.EffectIds != null)
+        {
+            foreach (var id in Params.EffectIds)
+            {
+                if (Params.RemoveFromSelf == true)
+                {
+                    context.Abilities.DoRemoveEffect(context.Self, id, context.CurrentTime);
+                }
+                else
+                {
+                    foreach (IAptitudeTarget target in context.Targets)
+                    {
+                        context.Abilities.DoRemoveEffect(target, id, context.CurrentTime);
+                    }
+                }
+            }
+        }
+        else if (Params.EffectId != null)
         {
             uint effectId = (uint)Params.EffectId;
             if (Params.RemoveFromSelf != null && Params.RemoveFromSelf == true)

@@ -1227,7 +1227,9 @@
 	},
 	{
 		"id": 210186,
-		"comment": "Triggered by Effect 2080  "
+		"comment": "Triggered by Effect 2080  ",
+		"effect_id": 2079,
+		"remove_from_self": true
 	},
 	{
 		"id": 210385,
@@ -7669,35 +7671,44 @@
 	},
 	{
 		"id": 1033966,
-		"comment": "Triggered by Ability 34809 "
+		"comment": "Triggered by Ability 34809 ",
+		"effect_ids": [814, 1399, 2396, 2779, 2830, 2841, 2846, 3513, 3519, 3533, 3568, 3582, 3609, 3614, 3930, 9245, 11899, 13952, 13954, 15225, 15226, 15227, 15228, 15261, 15262, 15357],
+		"remove_from_self": true
 	},
 	{
 		"id": 1033967,
-		"comment": "Triggered by Ability 34809 "
+		"comment": "Triggered by Ability 34809 ",
+		"effect_ids": []
 	},
 	{
 		"id": 1033968,
-		"comment": "Triggered by Ability 34809 "
+		"comment": "Triggered by Ability 34809 ",
+		"effect_ids": []
 	},
 	{
 		"id": 1033969,
-		"comment": "Triggered by Ability 34809 "
+		"comment": "Triggered by Ability 34809 ",
+		"effect_ids": []
 	},
 	{
 		"id": 1033970,
-		"comment": "Triggered by Ability 34809 "
+		"comment": "Triggered by Ability 34809 ",
+		"effect_ids": []
 	},
 	{
 		"id": 1033971,
-		"comment": "Triggered by Ability 34809 "
+		"comment": "Triggered by Ability 34809 ",
+		"effect_ids": []
 	},
 	{
 		"id": 1033972,
-		"comment": "Triggered by Ability 34809 "
+		"comment": "Triggered by Ability 34809 ",
+		"effect_ids": []
 	},
 	{
 		"id": 1033973,
-		"comment": "Triggered by Ability 34809 "
+		"comment": "Triggered by Ability 34809 ",
+		"effect_ids": []
 	},
 	{
 		"id": 1035461,
@@ -12273,7 +12284,8 @@
 	},
 	{
 		"id": 1356190,
-		"comment": "Triggered by Effect 203  "
+		"comment": "Triggered by Effect 203  ",
+		"effect_id": 206
 	},
 	{
 		"id": 1356466,
@@ -14653,11 +14665,15 @@
 	},
 	{
 		"id": 1573223,
-		"comment": "Triggered by Effect 15250  "
+		"comment": "Triggered by Effect 15250  ",
+		"effect_id": 394,
+		"remove_from_self": true
 	},
 	{
 		"id": 1573224,
-		"comment": "Triggered by Effect 15250  "
+		"comment": "Triggered by Effect 15250  ",
+		"effect_id": 4436,
+		"remove_from_self": true
 	},
 	{
 		"id": 1573773,
@@ -14997,7 +15013,8 @@
 	},
 	{
 		"id": 1608802,
-		"comment": "Triggered by Effect 15317  "
+		"comment": "Triggered by Effect 15317  ",
+		"effect_id": 15316
 	},
 	{
 		"id": 1610371,
@@ -15224,7 +15241,8 @@
 	},
 	{
 		"id": 1632108,
-		"comment": "Triggered by Effect 3651  "
+		"comment": "Triggered by Effect 3651  ",
+		"effect_ids": [12508, 12988]
 	},
 	{
 		"id": 1632151,

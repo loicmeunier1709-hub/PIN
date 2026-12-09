@@ -2341,6 +2341,15 @@ public sealed partial class CharacterEntity : BaseAptitudeEntity, IAptitudeTarge
         return TakeAbilityProjectiles(pending => pending.FireTime == fireTime);
     }
 
+    /// <summary>
+    ///     Ability projectiles fired from an effect's update chain (Recon Teleport Beacon...) get a server fire time a few
+    ///     ms off the client's: match the client's shot to them within a small window instead of exactly.
+    /// </summary>
+    public List<PendingAbilityProjectile> TakeAbilityProjectilesNear(uint fireTime, uint toleranceMs)
+    {
+        return TakeAbilityProjectiles(pending => Math.Abs(unchecked((int)(pending.FireTime - fireTime))) <= toleranceMs);
+    }
+
     public List<PendingAbilityProjectile> TakeOverdueAbilityProjectiles(uint currentTime)
     {
         return TakeAbilityProjectiles(pending => (int)(currentTime - pending.FireTime) >= (int)_abilityFireWaitMs);
@@ -2373,6 +2382,34 @@ public sealed partial class CharacterEntity : BaseAptitudeEntity, IAptitudeTarge
         aim = Vector3.Zero;
         velocity = null;
         return false;
+    }
+
+    /// <summary>Like <see cref="TryGetHeldFire" />, but takes the held client shot closest to the fire time within a window.</summary>
+    public bool TryGetHeldFireNear(uint fireTime, uint toleranceMs, uint currentTime, out Vector3 aim, out Vector3? velocity)
+    {
+        DropHeldFires(currentTime);
+        var best = -1;
+        var bestGap = long.MaxValue;
+        for (var i = 0; i < _heldFires.Count; i++)
+        {
+            long gap = Math.Abs(unchecked((int)(_heldFires[i].Time - fireTime)));
+            if (gap <= toleranceMs && gap < bestGap)
+            {
+                best = i;
+                bestGap = gap;
+            }
+        }
+
+        if (best < 0)
+        {
+            aim = Vector3.Zero;
+            velocity = null;
+            return false;
+        }
+
+        aim = _heldFires[best].Aim;
+        velocity = _heldFires[best].Velocity;
+        return true;
     }
 
     /// <summary>

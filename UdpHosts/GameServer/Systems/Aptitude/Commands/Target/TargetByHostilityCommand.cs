@@ -50,7 +50,10 @@ public class TargetByHostilityCommand : Command, ICommand
 
     private static bool IsNamed(Context context, IAptitudeTarget target)
     {
-        return target == context.Self || target == context.Initiator || target == context.Self.Owner;
+        // The owner of a deployable (supply station, heal field...) is one of the allies it serves, not the deployable itself:
+        // only a character's own owner counts as "named" here, otherwise an engineer couldn't use his own supply station
+        return target == context.Self || target == context.Initiator
+               || (target == context.Self.Owner && context.Self is not Entities.Deployable.DeployableEntity);
     }
 
     private bool Keep(Context context, IEntity compareFrom, IAptitudeTarget target)

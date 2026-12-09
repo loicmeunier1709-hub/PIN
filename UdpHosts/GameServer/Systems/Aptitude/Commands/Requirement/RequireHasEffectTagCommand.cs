@@ -1,4 +1,4 @@
-﻿using GameServer.StaticDB;
+using GameServer.StaticDB;
 using GameServer.StaticDB.Records.aptfs;
 
 namespace GameServer.Systems.Aptitude.Commands.Requirement;
@@ -19,7 +19,9 @@ public class RequireHasEffectTagCommand : Command, ICommand
         bool cmdResult = false;
         var effectTagEffectIds = SDBInterface.GetStatusEffectTag(Params.TagId);
 
-        if (context.Targets.Count > 0)
+        // A proximity checker (supply station, power-up) asks whether the object itself carries the tag ("active"),
+        // not the players who walked up to it, who are the targets at this point
+        if (context.Targets.Count > 0 && !context.FromProximity)
         {
             uint matchCounter = 0;
             foreach (IAptitudeTarget target in context.Targets)

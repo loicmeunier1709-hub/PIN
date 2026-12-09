@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Numerics;
 using Aero.Protocol;
@@ -82,6 +82,12 @@ public static class Character_CombatController
         // player who has the shooter scoped in (WeaponSim.Broadcast*ProjectileFired), including the firing client, so
         // the controller does not need an echo of its own.
         var abilityProjectiles = character.TakeAbilityProjectiles(query.Time);
+        if (abilityProjectiles.Count == 0)
+        {
+            // An ability projectile fired from an effect's update chain is stamped with the server tick, not the client's time
+            abilityProjectiles = character.TakeAbilityProjectilesNear(query.Time, 300);
+        }
+
         if (abilityProjectiles.Count > 0)
         {
             foreach (var pending in abilityProjectiles)

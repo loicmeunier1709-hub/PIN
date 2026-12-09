@@ -791,7 +791,8 @@
     },
     {
         "id": 1087794,
-        "comment": "Triggered by Ability 35568 - Artillery Strike - Target Painted\u0000 "
+        "comment": "Triggered by Ability 35568 - Artillery Strike - Target Painted\u0000 ",
+        "deployable_type_id": 998
     },
     {
         "id": 1101223,

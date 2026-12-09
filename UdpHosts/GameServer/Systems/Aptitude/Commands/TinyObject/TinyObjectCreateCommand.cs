@@ -42,6 +42,18 @@ public class TinyObjectCreateCommand : Command, ICommand
             return;
         }
 
+        if (type == 0 && Params.DeployableTypeId != 0)
+        {
+            var deployable = context.Shard.EntityMan.SpawnDeployable(Params.DeployableTypeId, position, System.Numerics.Quaternion.Identity, container, useOwnerFaction: true, abilitySrcId: context.SourceAbilityId);
+            if (deployable != null)
+            {
+                context.Targets.Push(deployable);
+            }
+
+            result.SetPass();
+            return;
+        }
+
         if (type == 0)
         {
             Logger.Warning("Don't know which TinyObject to spawn in {Command} {CommandId}.", nameof(TinyObjectCreateCommand), Params.Id);

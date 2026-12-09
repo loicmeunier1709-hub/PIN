@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using BepuUtilities;
@@ -32,6 +32,12 @@ public class Context
     public uint ChainId { get; set; }
     public uint AbilityId { get; set; }
     public uint SourceAbilityId { get; set; }
+
+    /// <summary>
+    ///     The ability was started by a client proximity report (supply station, power-ups): its targets are the players
+    ///     who walked up, while its requirements are about the object itself (Self).
+    /// </summary>
+    public bool FromProximity { get; set; }
     public bool Success { get; set; }
     public IShard Shard { get; set; }
     public AbilitySystem Abilities { get; set; }

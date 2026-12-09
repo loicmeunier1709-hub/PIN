@@ -10,6 +10,7 @@ using AeroMessages.GSS.Generic;
 using GameServer.Data;
 using GameServer.Entities;
 using GameServer.Entities.Carryable;
+using GameServer.Entities.Character;
 using GameServer.Entities.Turret;
 using GameServer.Entities.Vehicle;
 using GameServer.Enums;
@@ -586,7 +587,7 @@ public static partial class Character_BaseController
             // otherwise the client keeps the player in the gunner state and the character vanishes after leaving
             if (turret.Parent is not VehicleEntity)
             {
-                shard.Abilities.DoRemoveEffect(character, TurretEntity.TurretControlEffectId, shard.CurrentTime);
+                ReleaseDeployedTurret(shard, character, turret);
             }
         }
 
@@ -600,6 +601,40 @@ public static partial class Character_BaseController
             && baseEntity.Encounter.Handles(EncounterComponent.Event.ExitAttachment))
         {
             handler.OnExitAttachment(baseEntity, (INetworkPlayer)player);
+        }
+    }
+
+    // Getting into a deployed turret (engineer anti-personnel...) puts effect 203 on the turret, with the player as
+    // initiator, which itself puts effect 206 on the player (gunner animation, and on the client the gunner visual that
+    // hides the character). Leaving only through ExitAttachmentRequest left both on: the client kept the player hidden.
+    // Take off whatever the player put on the turret and whatever the turret put on the player; their remove chains
+    // play the "Deactivate" animation and give the character its normal visual back.
+    private static void ReleaseDeployedTurret(IShard shard, CharacterEntity character, TurretEntity turret)
+    {
+        const uint turretUseEffectId = 203;
+        const uint gunnerEffectId = 206;
+        var now = shard.CurrentTime;
+
+        // The turret itself carries no effects, the deployable it belongs to does
+        if (turret.Parent is global::GameServer.Systems.Aptitude.IAptitudeTarget holder)
+        {
+            foreach (var active in holder.GetActiveEffects())
+            {
+                if (active != null && (active.Effect.Id == turretUseEffectId || ReferenceEquals(active.Context?.Initiator, character)))
+                {
+                    shard.Abilities.DoRemoveEffect(active, now);
+                }
+            }
+        }
+
+        foreach (var active in character.GetActiveEffects())
+        {
+            if (active != null && (active.Effect.Id is gunnerEffectId or TurretEntity.TurretControlEffectId
+                                   || ReferenceEquals(active.Context?.Initiator, turret)
+                                   || (turret.Parent != null && ReferenceEquals(active.Context?.Initiator, turret.Parent))))
+            {
+                shard.Abilities.DoRemoveEffect(active, now);
+            }
         }
     }
 
