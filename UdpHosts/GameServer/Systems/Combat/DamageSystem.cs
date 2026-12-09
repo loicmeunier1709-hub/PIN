@@ -28,7 +28,7 @@ public class DamageSystem
 
     public bool ApplyDamage(IEntity target, int amount, IEntity source = null, DamageInfo? damageInfo = null)
     {
-        if (target == null || amount <= 0 || !CanTakeDamage(target))
+        if (target == null || amount <= 0 || !CanTakeDamage(target) || target is CharacterEntity { GodMode: true })
         {
             return false;
         }

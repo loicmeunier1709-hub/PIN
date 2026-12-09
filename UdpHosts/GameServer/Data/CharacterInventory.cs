@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using AeroMessages.GSS.Character;
@@ -572,6 +572,19 @@ public class CharacterInventory
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// The sdb ids of the items in the inventory that no loadout has equipped, one entry per item.
+    /// </summary>
+    public List<uint> GetUnequippedItemSdbIds()
+    {
+        var equipped = _loadouts.Values
+            .SelectMany(loadout => loadout.LoadoutConfigs ?? [])
+            .SelectMany(config => config.Items ?? [])
+            .Select(slot => slot.ItemGUID)
+            .ToHashSet();
+        return _items.Values.Where(item => !equipped.Contains(item.GUID)).Select(item => item.SdbId).ToList();
     }
 
     public uint GetItemCount(uint sdbId)

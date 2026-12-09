@@ -7,6 +7,7 @@ using AeroMessages.GSS.Character;
 using GameServer.Entities.Character;
 using GameServer.Physics;
 using GameServer.Systems.Ai.Behavior;
+using GameServer.Systems.Ai.Brain;
 using GameServer.Systems.Aptitude;
 using GameServer.Systems.Combat;
 using GameServer.Systems.SystemEvents;
@@ -58,6 +59,64 @@ public sealed class NpcBehaviorSystem
     private const uint _chargedShotReleaseMs = 400;
     private const uint _scopeInLeadMs = 1330;
 
+    // ---- IA v2 (brain: threat table, leash, spatial grid) ----
+    private const float _minLeashRadius = 60f;
+    private const float _leashAggroFactor = 3f;
+    private const float _minForgetDistance = 80f;
+    private const float _closeNoticeFraction = 0.6f;   // closer than this part of the aggro radius: noticed without LOS
+    private const float _noticeThreat = 10f;
+    private const float _damageThreat = 1f;             // threat per point of damage
+    private const float _healThreat = 0.5f;             // threat per point healed on someone the NPC fights
+    private const float _proximityThreatPerSecond = 2f;
+    private const float _meleeSwitchFactor = 1.1f;
+    private const float _rangedSwitchFactor = 1.3f;
+    private const ulong _giveUpMs = 15000;             // no hit given or taken for this long: go home
+    private const float _giveUpMinHomeDistance = 10f;
+    private const float _homeArriveRadius = 3f;
+    private const ulong _returnTimeoutMs = 30000;
+    private const int _losBudgetPerTick = 48;
+    private const float _packAlertRadius = 25f;       // allies this close join the fight
+    private const float _firstShotDelay = 0.4f;
+    private const float _shortAbilityRange = 8f;        // abilities reaching no farther than this are close-range attacks
+    private const ulong _castLockMs = 900;
+    private const int _thinkBuckets = 4;               // each NPC decides every 4th AI tick (200 ms), spread evenly
+    private const ulong _losCacheMs = 250;
+    private const ulong _chaseDelayMs = 400;           // hidden this long: go to where it was last seen
+    private const ulong _chaseTimeoutMs = 10000;
+    private const float _chaseArriveRadius = 2.5f;
+    private const int _formationEveryTicks = 20;        // pack ring recomputed once a second
+    private const float _meleeRingSpreadDeg = 60f;
+    private const float _rangedRingSpreadDeg = 35f;              // no gunfire nor other ability while an ability plays       // reaction time before the first shot once the target is in range
+
+    private readonly TargetGrid _grid = new();
+    private readonly List<CharacterEntity> _candidates = [];
+    private readonly List<ulong> _scratchIds = [];
+    private readonly List<CharacterEntity> _packScratch = [];
+    private readonly Dictionary<ulong, ulong> _castLock = [];   // npc -> shard time until which its ability plays out
+    private int _losBudget;
+    private int _tickIndex;
+    private int _nextSlot;
+    private readonly Dictionary<(ulong Target, bool Melee), List<CharacterEntity>> _packs = [];
+    private readonly Stack<List<CharacterEntity>> _packPool = new();
+    private readonly List<(float Angle, CharacterEntity Npc)> _ring = [];
+    private readonly Dictionary<ulong, int> _aggroCounts = [];
+
+    /// <summary>Perf counters of this shard for <c>ia stats</c>: last tick duration, rolling average and peak (ms), NPC counts.</summary>
+    public double LastTickMs { get; private set; }
+
+    public double AvgTickMs { get; private set; }
+
+    public double PeakTickMs { get; set; }
+
+    public int LastNpcCount { get; private set; }
+
+    public int LastThinkCount { get; private set; }
+
+    public int LastRaycasts { get; private set; }
+
+    /// <summary>IA v2 on/off (admin command <c>ia v2 on|off</c>). Off = the previous nearest-target AI.</summary>
+    public static bool IaV2 { get; set; } = true;
+
     private readonly IShard _shard;
     private readonly ILogger _logger;
     private readonly HostilityResolver _hostility;
@@ -82,6 +141,7 @@ public sealed class NpcBehaviorSystem
         _logger = Log.Logger.ForContext<NpcBehaviorSystem>();
         _hostility = shard.Hostility;
         shard.EventBus.Subscribe<EntityDamagedEvent>(OnEntityDamaged);
+        shard.EventBus.Subscribe<EntityHealedEvent>(OnEntityHealed);
     }
 
     public void Tick(double deltaTimeMs, ulong currentTime, CancellationToken ct)
@@ -94,6 +154,16 @@ public sealed class NpcBehaviorSystem
 
         _accumulator = Math.Min(_accumulator - PhysicsEngine.TimeStepMs, PhysicsEngine.TimeStepMs);
         const float dt = PhysicsEngine.TimeStepSeconds;
+
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var npcCount = 0;
+        var thinkCount = 0;
+        _tickIndex++;
+        if (IaV2)
+        {
+            _grid.Rebuild(_shard.Entities.Values);
+            _losBudget = _losBudgetPerTick;
+        }
 
         foreach (var entity in _shard.Entities.Values)
         {
@@ -113,6 +183,9 @@ public sealed class NpcBehaviorSystem
 
                 StopFiring(npc);
                 _abilityTimers.Remove(npc.EntityId);
+                _castLock.Remove(npc.EntityId);
+                comp.Brain.Threat.Clear();
+                comp.Brain.SetState(NpcBrainState.Dead, _shard.CurrentTimeLong);
                 continue;
             }
 
@@ -122,7 +195,55 @@ public sealed class NpcBehaviorSystem
             }
 
             var config = comp.Behavior;
-            var aggro = !comp.Passive && IsCombatCapable(config) ? FindAggroTarget(npc, comp, ResolveAggroRadius(config) * comp.AggroRangeMultiplier) : null;
+            CharacterEntity? aggro;
+            if (IaV2)
+            {
+                npcCount++;
+                var brain = comp.Brain;
+                var now = _shard.CurrentTimeLong;
+                var cached = comp.CombatTargetId != 0 && _shard.Entities.TryGetValue(comp.CombatTargetId, out var cachedEnt) && cachedEnt is CharacterEntity cachedChar
+                             && IsValidTarget(npc, cachedChar) ? cachedChar : null;
+
+                // Time slicing: full decision every _thinkBuckets ticks (or right away after a hit / alert / lost target)
+                if (brain.ThinkSlot < 0)
+                {
+                    // Entity ids share their low bits, so slots are handed out in turn instead of derived from the id
+                    brain.ThinkSlot = _nextSlot++ % _thinkBuckets;
+                }
+
+                var due = brain.NeedsThink || brain.LastThink == 0 || brain.ThinkSlot == _tickIndex % _thinkBuckets
+                          || (comp.CombatTargetId != 0 && cached == null);
+                if (due)
+                {
+                    var thinkDt = brain.LastThink == 0 ? dt : Math.Clamp((now - brain.LastThink) * _msToSeconds, dt, 1f);
+                    brain.LastThink = now;
+                    brain.NeedsThink = false;
+                    thinkCount++;
+                    aggro = Think(npc, comp, config, thinkDt);
+                }
+                else
+                {
+                    aggro = brain.State == NpcBrainState.Returning ? null : cached;
+                }
+
+                if (comp.Brain.State == NpcBrainState.Returning)
+                {
+                    // Going home: no fighting, no idle behavior until it arrives (Think drives the walk back)
+                    if (comp.HasCombat)
+                    {
+                        comp.ClearCombat();
+                        npc.SetNpcTarget(null);
+                    }
+
+                    StopFiring(npc);
+                    config.ActiveMode = NpcBehaviorMode.Base;
+                    continue;
+                }
+            }
+            else
+            {
+                aggro = !comp.Passive && IsCombatCapable(config) ? FindAggroTarget(npc, comp, ResolveAggroRadius(config) * comp.AggroRangeMultiplier) : null;
+            }
 
             if (aggro != null)
             {
@@ -151,8 +272,15 @@ public sealed class NpcBehaviorSystem
 
                 // One line-of-sight raycast per engaged NPC per tick: gates firing here, and drives strafe-vs-reposition in
                 // the movement system (which runs after this one) through the component.
-                var los = HasLineOfSight(npc, aggro);
+                var los = IaV2 ? CachedLineOfSight(npc, comp, aggro) : HasLineOfSight(npc, aggro);
                 comp.SetCombatLos(los);
+
+                if (IaV2)
+                {
+                    UpdateChasePoint(npc, comp, aggro, los);
+                    var engaged = HorizontalDistance(npc.Position, aggro.Position) <= combatDist + 1.5f;
+                    comp.Brain.SetState(engaged ? NpcBrainState.Engage : NpcBrainState.Chase, _shard.CurrentTimeLong);
+                }
 
                 RunCombatFire(npc, combat, aggro, combatDist, dt, los);
             }
@@ -166,11 +294,172 @@ public sealed class NpcBehaviorSystem
 
                 StopFiring(npc);
                 config.ActiveMode = NpcBehaviorMode.Base;
+                if (IaV2)
+                {
+                    comp.Brain.SetState(comp.Brain.Threat.Count > 0 ? NpcBrainState.Alert : NpcBrainState.Idle, _shard.CurrentTimeLong);
+                }
+
                 ApplyIdleBehavior(npc, comp, config.BaseResolved);
             }
         }
 
         UpdateAggroCounts();
+
+        if (IaV2 && _tickIndex % _formationEveryTicks == 0)
+        {
+            UpdateFormations();
+        }
+
+        if (IaV2)
+        {
+            var ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            LastTickMs = ms;
+            AvgTickMs = AvgTickMs == 0 ? ms : (AvgTickMs * 0.95) + (ms * 0.05);
+            PeakTickMs = Math.Max(PeakTickMs, ms);
+            LastNpcCount = npcCount;
+            LastThinkCount = thinkCount;
+            LastRaycasts = _losBudgetPerTick - _losBudget;
+        }
+    }
+
+    // Step 4 (mémoire de la cible): while the target is visible remember where it is; once it hides, go to where it
+    // was last seen instead of homing on its real position through walls. Reached and still nothing: track it for real.
+    private void UpdateChasePoint(CharacterEntity npc, NpcMovementComponent comp, CharacterEntity target, bool los)
+    {
+        var brain = comp.Brain;
+        var now = _shard.CurrentTimeLong;
+        if (los || brain.LastSeenTargetId != target.EntityId)
+        {
+            if (los)
+            {
+                brain.LastSeenTargetId = target.EntityId;
+                brain.LastSeenPos = target.Position;
+                brain.LastSeenTime = now;
+                brain.ChaseDone = false;
+            }
+
+            comp.SetCombatChasePoint(null);
+            return;
+        }
+
+        if (brain.ChaseDone || now - brain.LastSeenTime < _chaseDelayMs)
+        {
+            comp.SetCombatChasePoint(null);
+            return;
+        }
+
+        if (HorizontalDistance(npc.Position, brain.LastSeenPos) <= _chaseArriveRadius || now - brain.LastSeenTime > _chaseTimeoutMs)
+        {
+            brain.ChaseDone = true;
+            comp.SetCombatChasePoint(null);
+            return;
+        }
+
+        comp.SetCombatChasePoint(brain.LastSeenPos);
+    }
+
+    // Step 4 (rôles de meute): NPCs fighting the same target share a ring around it. Melee ones close in on a tight
+    // ring all around, ranged ones spread on an arc at their own standoff distance, each keeping its side (sorted by
+    // angle, so nobody crosses the pack). Recomputed once a second.
+    private void UpdateFormations()
+    {
+        foreach (var list in _packs.Values)
+        {
+            list.Clear();
+            _packPool.Push(list);
+        }
+
+        _packs.Clear();
+        foreach (var entity in _shard.Entities.Values)
+        {
+            if (entity is not CharacterEntity { IsNpc: true, IsAlive: true, NpcMovement: { HasCombat: true } comp } npc)
+            {
+                continue;
+            }
+
+            var style = comp.Behavior.CurrentResolved.Style;
+            var melee = style is BehaviorStyle.Melee or BehaviorStyle.MeleeAdditive or BehaviorStyle.MeleeFullbody or BehaviorStyle.Charger or BehaviorStyle.Kamikaze;
+            var key = (comp.CombatTargetId, melee);
+            if (!_packs.TryGetValue(key, out var pack))
+            {
+                pack = _packPool.Count > 0 ? _packPool.Pop() : new List<CharacterEntity>(8);
+                _packs[key] = pack;
+            }
+
+            pack.Add(npc);
+        }
+
+        foreach (var ((targetId, melee), pack) in _packs)
+        {
+            if (pack.Count < 2 || !_shard.Entities.TryGetValue(targetId, out var te) || te is not CharacterEntity target)
+            {
+                foreach (var npc in pack)
+                {
+                    npc.NpcMovement?.SetFormationDir(null);
+                }
+
+                continue;
+            }
+
+            // The pack's side of the target: its centroid direction
+            var centroid = Vector3.Zero;
+            foreach (var npc in pack)
+            {
+                centroid += npc.Position;
+            }
+
+            centroid /= pack.Count;
+            var baseAngle = MathF.Atan2(centroid.Y - target.Position.Y, centroid.X - target.Position.X);
+            if (float.IsNaN(baseAngle))
+            {
+                baseAngle = 0f;
+            }
+
+            _ring.Clear();
+            foreach (var npc in pack)
+            {
+                var a = MathF.Atan2(npc.Position.Y - target.Position.Y, npc.Position.X - target.Position.X) - baseAngle;
+                while (a > MathF.PI)
+                {
+                    a -= MathF.PI * 2f;
+                }
+
+                while (a < -MathF.PI)
+                {
+                    a += MathF.PI * 2f;
+                }
+
+                _ring.Add((a, npc));
+            }
+
+            _ring.Sort((x, y) => x.Angle.CompareTo(y.Angle));
+            var n = _ring.Count;
+            var spread = melee
+                ? MathF.Min(_meleeRingSpreadDeg, 360f / n)
+                : MathF.Min(_rangedRingSpreadDeg, 300f / (n - 1));
+            spread *= MathF.PI / 180f;
+            for (var i = 0; i < n; i++)
+            {
+                var angle = baseAngle + ((i - ((n - 1) * 0.5f)) * spread);
+                _ring[i].Npc.NpcMovement?.SetFormationDir(new Vector3(MathF.Cos(angle), MathF.Sin(angle), 0f));
+            }
+        }
+    }
+
+    private bool CachedLineOfSight(CharacterEntity npc, NpcMovementComponent comp, CharacterEntity target)
+    {
+        var brain = comp.Brain;
+        var now = _shard.CurrentTimeLong;
+        if (brain.LosTargetId == target.EntityId && now < brain.LosUntil)
+        {
+            return brain.LosResult;
+        }
+
+        // Stagger the expiry a little per NPC so a pack doesn't raycast all on the same tick
+        brain.LosResult = HasLineOfSight(npc, target);
+        brain.LosTargetId = target.EntityId;
+        brain.LosUntil = now + _losCacheMs + (ulong)((brain.ThinkSlot + 1) * 12);
+        return brain.LosResult;
     }
 
     private static string Fmt(float? value) => value?.ToString("0.##") ?? "-";
@@ -284,7 +573,8 @@ public sealed class NpcBehaviorSystem
 
     private void UpdateAggroCounts()
     {
-        var counts = new Dictionary<ulong, int>();
+        var counts = _aggroCounts;
+        counts.Clear();
         foreach (var entity in _shard.Entities.Values)
         {
             if (entity is CharacterEntity { IsNpc: true, IsAlive: true, NpcMovement: { HasCombat: true } comp })
@@ -332,9 +622,239 @@ public sealed class NpcBehaviorSystem
 
     private void OnEntityDamaged(EntityDamagedEvent evt)
     {
+        if (IaV2)
+        {
+            var now = _shard.CurrentTimeLong;
+            if (evt.Source is CharacterEntity { NpcMovement: { } attackerComp })
+            {
+                attackerComp.Brain.LastCombatActivity = now;
+            }
+
+            if (evt.Target is CharacterEntity { IsNpc: true, NpcMovement: { } victimComp } victim
+                && evt.Source is CharacterEntity source && source != victim
+                && victimComp.Brain.State != NpcBrainState.Returning)
+            {
+                var first = !victimComp.Brain.Threat.Contains(source.EntityId);
+                victimComp.Brain.Threat.Add(source.EntityId, (first ? _noticeThreat : 0f) + (Math.Max(0, evt.DamageAmount) * _damageThreat));
+                victimComp.Brain.LastCombatActivity = now;
+                victimComp.Brain.NeedsThink = true;
+                if (first && IsValidTarget(victim, source))
+                {
+                    AlertPack(victim, source, now);
+                }
+            }
+
+            return;
+        }
+
         if (evt.Target is CharacterEntity { IsNpc: true, NpcMovement: { } comp } && evt.Source is CharacterEntity { IsNpc: false } attacker)
         {
             comp.Provoke(attacker.EntityId, _shard.CurrentTimeLong + _provokedDurationMs);
+        }
+    }
+
+    // IA v2: perception through the spatial grid, threat bookkeeping, leash, then pick the target with the most threat
+    // (sticky: a new target needs 110 % (melee) / 130 % (ranged) of the current one's threat to take over).
+    private CharacterEntity? Think(CharacterEntity npc, NpcMovementComponent comp, NpcBehaviorConfig config, float dt)
+    {
+        var brain = comp.Brain;
+        var now = _shard.CurrentTimeLong;
+        if (brain.State == NpcBrainState.Returning)
+        {
+            TickReturn(npc, comp, brain, now);
+            return null;
+        }
+
+        if (brain.State == NpcBrainState.Dead)
+        {
+            brain.SetState(NpcBrainState.Idle, now);
+        }
+
+        if (comp.Passive || !IsCombatCapable(config))
+        {
+            brain.Threat.Clear();
+            return null;
+        }
+
+        var radius = ResolveAggroRadius(config) * comp.AggroRangeMultiplier;
+        if (brain.LeashRadius <= 0f)
+        {
+            brain.LeashRadius = MathF.Max(_minLeashRadius, radius * _leashAggroFactor);
+        }
+
+        // Perception: only the characters in the grid cells around the NPC
+        _grid.Query(npc.Position, radius, _candidates);
+        foreach (var c in _candidates)
+        {
+            if (!IsValidTarget(npc, c) || MathF.Abs(c.Position.Z - npc.Position.Z) > radius)
+            {
+                continue;
+            }
+
+            if (brain.Threat.Contains(c.EntityId))
+            {
+                brain.Threat.Add(c.EntityId, _proximityThreatPerSecond * dt);
+                continue;
+            }
+
+            // New contact: noticed when close, otherwise only if visible (raycasts are budgeted per tick)
+            if (HorizontalDistance(npc.Position, c.Position) > radius * _closeNoticeFraction)
+            {
+                if (_losBudget <= 0)
+                {
+                    continue;
+                }
+
+                _losBudget--;
+                if (!HasLineOfSight(npc, c))
+                {
+                    continue;
+                }
+            }
+
+            if (brain.Threat.Count == 0)
+            {
+                brain.LastCombatActivity = now;
+            }
+
+            brain.Threat.Ensure(c.EntityId, _noticeThreat);
+            AlertPack(npc, c, now);
+        }
+
+        brain.Threat.Decay(dt);
+
+        // Forget targets that died, became friendly/untargetable, or got too far away
+        var forget = brain.Home.HasValue ? brain.LeashRadius + radius : MathF.Max(_minForgetDistance, radius * 2.5f);
+        _scratchIds.Clear();
+        foreach (var id in brain.Threat.Entries.Keys)
+        {
+            if (!(_shard.Entities.TryGetValue(id, out var e) && e is CharacterEntity ch && IsValidTarget(npc, ch)
+                  && HorizontalDistance(npc.Position, ch.Position) <= forget))
+            {
+                _scratchIds.Add(id);
+            }
+        }
+
+        foreach (var id in _scratchIds)
+        {
+            brain.Threat.Remove(id);
+        }
+
+        // Leash: chased too far from home, or nothing hit for a while away from home -> go back
+        if (brain.Home is { } home && brain.Threat.Count > 0)
+        {
+            var away = HorizontalDistance(npc.Position, home);
+            if (away > brain.LeashRadius || (away > _giveUpMinHomeDistance && now - brain.LastCombatActivity > _giveUpMs))
+            {
+                BeginReturn(npc, comp, brain, home, now);
+                return null;
+            }
+        }
+
+        if (brain.Threat.Count == 0)
+        {
+            return null;
+        }
+
+        var best = brain.Threat.Top(out var bestThreat);
+        var current = comp.CombatTargetId;
+        if (current != 0 && current != best && brain.Threat.Contains(current))
+        {
+            var style = (config.OffensiveResolved ?? config.BaseResolved).Style;
+            var melee = style is BehaviorStyle.Melee or BehaviorStyle.MeleeAdditive or BehaviorStyle.MeleeFullbody or BehaviorStyle.Charger;
+            if (bestThreat < brain.Threat.Get(current) * (melee ? _meleeSwitchFactor : _rangedSwitchFactor))
+            {
+                best = current;
+            }
+        }
+
+        return _shard.Entities.TryGetValue(best, out var target) && target is CharacterEntity t ? t : null;
+    }
+
+    // A NPC that spots (or gets hit by) an enemy warns its allies around it: the whole pack reacts at once
+    private void AlertPack(CharacterEntity npc, CharacterEntity enemy, ulong now)
+    {
+        _grid.Query(npc.Position, _packAlertRadius, _packScratch);
+        foreach (var ally in _packScratch)
+        {
+            if (ally == npc || !ally.IsNpc || ally.NpcMovement is not { } allyComp || allyComp.Passive
+                || allyComp.Brain.State == NpcBrainState.Returning || allyComp.Brain.Threat.Contains(enemy.EntityId)
+                || _hostility.CanDamage(npc, ally) || !IsCombatCapable(allyComp.Behavior) || !IsValidTarget(ally, enemy))
+            {
+                continue;
+            }
+
+            if (allyComp.Brain.Threat.Count == 0)
+            {
+                allyComp.Brain.LastCombatActivity = now;
+            }
+
+            allyComp.Brain.Threat.Ensure(enemy.EntityId, _noticeThreat * 0.5f);
+            allyComp.Brain.NeedsThink = true;
+        }
+    }
+
+    private void BeginReturn(CharacterEntity npc, NpcMovementComponent comp, NpcBrain brain, Vector3 home, ulong now)
+    {
+        brain.Threat.Clear();
+        brain.SetState(NpcBrainState.Returning, now);
+        comp.Provoke(0, 0);
+        comp.ClearCombat();
+        comp.ClearWander();
+        npc.SetNpcTarget(null);
+        StopFiring(npc);
+        comp.SetDestination(home);
+        _logger.Debug("[IA] npc={EntityId} leash: retour au spawn", npc.EntityId);
+    }
+
+    private void TickReturn(CharacterEntity npc, NpcMovementComponent comp, NpcBrain brain, ulong now)
+    {
+        if (brain.Home is not { } home)
+        {
+            brain.SetState(NpcBrainState.Idle, now);
+            return;
+        }
+
+        if (HorizontalDistance(npc.Position, home) <= _homeArriveRadius || now - brain.StateSince > _returnTimeoutMs)
+        {
+            _shard.AI.Stop(npc);
+            npc.SetCurrentHealth(npc.MaxHealth.Value);   // evade: back to full health
+            brain.Threat.Clear();
+            brain.SetState(NpcBrainState.Idle, now);
+            if (brain.HomeWanderRadius > 0f)
+            {
+                comp.SetWander(home, brain.HomeWanderRadius);
+            }
+
+            return;
+        }
+
+        if (!comp.IsMoving)
+        {
+            comp.SetDestination(home);
+        }
+    }
+
+    private bool IsValidTarget(CharacterEntity npc, CharacterEntity c)
+    {
+        return c != npc && c.IsAlive && (!c.IsNpc || npc.FightsNpcs) && !c.NotTargetable && !IsHiddenFromNpcs(c)
+               && _hostility.CanDamage(npc, c);
+    }
+
+    // Healing someone an NPC is fighting draws that NPC's attention to the healer
+    private void OnEntityHealed(EntityHealedEvent evt)
+    {
+        if (!IaV2 || evt.Source is not CharacterEntity healer || evt.Target is not CharacterEntity healed || healer == healed || evt.HealAmount <= 0)
+        {
+            return;
+        }
+
+        foreach (var entity in _shard.Entities.Values)
+        {
+            if (entity is CharacterEntity { IsNpc: true, IsAlive: true, NpcMovement: { } comp } && comp.Brain.Threat.Contains(healed.EntityId))
+            {
+                comp.Brain.Threat.Add(healer.EntityId, evt.HealAmount * _healThreat);
+            }
         }
     }
 
@@ -344,7 +864,13 @@ public sealed class NpcBehaviorSystem
         var bestDist = float.MaxValue;
         foreach (var entity in _shard.Entities.Values)
         {
-            if (entity is not CharacterEntity { IsNpc: false, IsAlive: true } player)
+            if (entity is not CharacterEntity { IsAlive: true } player || player == npc)
+            {
+                continue;
+            }
+
+            // NPCs only fight each other when one of them is an ally of the players (FightsNpcs)
+            if (player.IsNpc && !npc.FightsNpcs)
             {
                 continue;
             }
@@ -390,7 +916,8 @@ public sealed class NpcBehaviorSystem
 
         // The LOS raycast is done once per tick by the caller and passed in (also consumed by the movement system).
         var inRange = (range >= _rangedWeaponMinRange || (combat.Style == BehaviorStyle.Ranged && range > 0f)) && dist <= range && los
-            && !npc.HasCombatFlag(CombatFlag.RestrictWeapon);
+            && !npc.HasCombatFlag(CombatFlag.RestrictWeapon)
+            && !(IaV2 && _castLock.TryGetValue(npc.EntityId, out var lockUntil) && lockUntil > _shard.CurrentTimeLong);
         var details = npc.GetActiveWeaponDetails();
         if (details?.Weapon is { } weapon && (weapon.MsChargeUp > 0 || (!combat.Cadence.SinglePress && WeaponSim.WeaponSim.IsHeldNpcFireMode(weapon))))
         {
@@ -408,10 +935,10 @@ public sealed class NpcBehaviorSystem
 
         var interval = AttackIntervalSeconds(combat, details);
 
-        var restLeft = _fireRest.TryGetValue(npc.EntityId, out var s) ? s : interval;
+        var restLeft = _fireRest.TryGetValue(npc.EntityId, out var s) ? s : MathF.Min(interval, _firstShotDelay);
         if (!inRange)
         {
-            _fireRest[npc.EntityId] = interval;
+            _fireRest[npc.EntityId] = MathF.Min(interval, _firstShotDelay);
             RunAbilityTimers(npc, combat, target, combatDist, dist, dt, los);
             return;
         }
@@ -435,7 +962,7 @@ public sealed class NpcBehaviorSystem
         var rest = RestSeconds(combat);
         if (!_burstFire.TryGetValue(npc.EntityId, out var state))
         {
-            state = new BurstFireState { RestLeft = rest };
+            state = new BurstFireState { RestLeft = MathF.Min(rest, _firstShotDelay) };
             _burstFire[npc.EntityId] = state;
         }
 
@@ -516,14 +1043,14 @@ public sealed class NpcBehaviorSystem
         var rest = RestSeconds(combat);
         if (!_burstFire.TryGetValue(npc.EntityId, out var state))
         {
-            state = new BurstFireState { RestLeft = rest };
+            state = new BurstFireState { RestLeft = MathF.Min(rest, _firstShotDelay) };
             _burstFire[npc.EntityId] = state;
         }
 
         if (!inRange)
         {
             state.Firing = false;
-            state.RestLeft = rest;
+            state.RestLeft = MathF.Min(rest, _firstShotDelay);
             return;
         }
 
@@ -616,6 +1143,85 @@ public sealed class NpcBehaviorSystem
 
         foreach (var a in combat.Abilities)
         {
+            if (a.Slot >= 1 && a.Slot <= 2)
+            {
+                timers[a.Slot] -= dt;
+            }
+        }
+
+        if (!IaV2)
+        {
+            RunAbilityTimersLegacy(npc, combat, target, combatDist, dist, los, timers);
+            return;
+        }
+
+        // IA v2: only one ability per decision, the one that fits the situation best, and not while another is playing
+        if (_castLock.TryGetValue(npc.EntityId, out var locked) && locked > _shard.CurrentTimeLong)
+        {
+            return;
+        }
+
+        var range = WeaponRange(npc);
+        var weaponUsable = range > 0f && dist <= range && los && !npc.HasCombatFlag(CombatFlag.RestrictWeapon);
+        AbilityMove? best = null;
+        var bestScore = 0f;
+        foreach (var a in combat.Abilities)
+        {
+            if (a.Slot < 1 || a.Slot > 2 || a.Id == 0 || timers[a.Slot] > 0f)
+            {
+                continue;
+            }
+
+            var maxDist = a.MaxDist ?? combatDist;
+            var minDist = a.MinDist ?? 0f;
+            if (dist > maxDist || dist < minDist || !los)
+            {
+                continue;
+            }
+
+            // Score: close-range attacks win when the target is in their face, anything wins when the gun can't fire,
+            // a bit of randomness so a pack doesn't use everything in sync
+            var score = 1f;
+            if (maxDist <= _shortAbilityRange)
+            {
+                score += 2f;
+            }
+
+            if (!weaponUsable)
+            {
+                score += 1.5f;
+            }
+
+            score += (1f - (dist / MathF.Max(maxDist, 1f))) * 0.5f;
+            score += _rng.NextSingle() * 0.3f;
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = a;
+            }
+        }
+
+        if (best == null)
+        {
+            return;
+        }
+
+        timers[best.Slot] = best.Cooldown is float c ? c * _msToSeconds : _defaultAbilityCooldownSeconds;
+        var chance = best.Chance ?? 1f;
+        if (chance < 1f && _rng.NextSingle() > Math.Clamp(chance, 0f, 1f))
+        {
+            return;
+        }
+
+        StopFiring(npc);
+        _castLock[npc.EntityId] = _shard.CurrentTimeLong + _castLockMs;
+        CastAbility(npc, target, (uint)best.Id, best.Slot);
+    }
+
+    private void RunAbilityTimersLegacy(CharacterEntity npc, ResolvedBehavior combat, CharacterEntity target, float combatDist, float dist, bool los, float[] timers)
+    {
+        foreach (var a in combat.Abilities)
+        {
             if (a.Slot < 1 || a.Slot > 2)
             {
                 continue;
@@ -623,7 +1229,6 @@ public sealed class NpcBehaviorSystem
 
             var cooldown = a.Cooldown is float c ? c * _msToSeconds : _defaultAbilityCooldownSeconds;
             var maxDist = a.MaxDist ?? combatDist;
-            timers[a.Slot] -= dt;
             if (timers[a.Slot] > 0f || dist > maxDist || !los)
             {
                 continue;
@@ -637,7 +1242,6 @@ public sealed class NpcBehaviorSystem
                 continue;
             }
 
-            // am*Chance is a 0..1 probability (null = always). Values >= 1 always fire; a failed roll skips this cycle.
             var chance = a.Chance ?? 1f;
             if (chance < 1f && _rng.NextSingle() > Math.Clamp(chance, 0f, 1f))
             {

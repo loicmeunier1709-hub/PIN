@@ -144,7 +144,7 @@ public static class LootRoller
             return;
         }
 
-        results.Add(new LootRollResult(entry.Target, RollQuantity(entry.MinQuantity, entry.MaxQuantity, rng)));
+        results.Add(new LootRollResult(entry.Target, ScaledQuantity(entry, context, rng)));
     }
 
     private static List<LootEntry> CollectEntries(LootTable table, LootRollContext context)
@@ -170,7 +170,7 @@ public static class LootRoller
                 continue;
             }
 
-            entries.Add(new LootEntry(dist.DistId, dist.ItemdropId, false, dist.Probability, dist.MinQuantity, dist.MaxQuantity, dist.RollWithQuality));
+            entries.Add(new LootEntry(dist.DistId, dist.ItemdropId, false, dist.Probability, dist.MinQuantity, dist.MaxQuantity, dist.RollWithQuality, dist.AllowScaling == 1));
         }
 
         foreach (var dist in SDBInterface.GetLootTableSubTableDists(table.Id))
@@ -186,7 +186,7 @@ public static class LootRoller
                 continue;
             }
 
-            entries.Add(new LootEntry(dist.DistId, dist.SubtableId, true, dist.Probability, 0, 0, dist.RollWithQuality));
+            entries.Add(new LootEntry(dist.DistId, dist.SubtableId, true, dist.Probability, 0, 0, dist.RollWithQuality, dist.AllowScaling == 1));
         }
 
         return entries;
@@ -294,6 +294,33 @@ public static class LootRoller
 
     private static int ScalePercent(int probability) => Math.Min(_chancePrecision, probability * 100);
 
+    /// <summary>
+    ///     Resource entries with no quantity (0-0) are the tables marked to scale: biomaterials from creatures,
+    ///     electronics from salvage. The live servers worked the amount out from the level; here it is about one
+    ///     unit per 5 levels of the creature or item, give or take a quarter (level 30: 5 to 9). Entries flagged
+    ///     allow_scaling with a fixed range grow by 5 % a level (research points 8-10 at level 30: 20-25).
+    ///     Everything that isn't a resource keeps its quantity (one weapon stays one weapon).
+    /// </summary>
+    private static uint ScaledQuantity(LootEntry entry, LootRollContext context, Random rng)
+    {
+        var item = SDBInterface.GetRootItem(entry.Target);
+        var isResource = item != null && (item.Flags & 0x10) != 0;
+        var level = Math.Max(1, context.Level);
+        if (isResource && entry.MinQuantity == 0 && entry.MaxQuantity == 0)
+        {
+            var baseAmount = 1 + (level / 5.0);
+            return (uint)Math.Max(1, Math.Round(baseAmount * (0.75 + (rng.NextDouble() * 0.5))));
+        }
+
+        var quantity = RollQuantity(entry.MinQuantity, entry.MaxQuantity, rng);
+        if (isResource && entry.AllowScaling && quantity > 0)
+        {
+            quantity = (uint)Math.Max(1, Math.Round(quantity * (1 + (level * 0.05))));
+        }
+
+        return quantity;
+    }
+
     private static uint RollQuantity(ushort minQuantity, ushort maxQuantity, Random rng)
     {
         var low = (uint)minQuantity;
@@ -331,5 +358,6 @@ public static class LootRoller
         int Probability,
         ushort MinQuantity,
         ushort MaxQuantity,
-        byte RollWithQuality);
+        byte RollWithQuality,
+        bool AllowScaling = false);
 }

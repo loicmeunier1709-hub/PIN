@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using GameServer.Entities.Character;
@@ -21,8 +21,20 @@ public class AIEngine
     {
         // Behavior runs first: it decides each NPC's state and sets movement goals that the movement system then steers.
         _behavior.Tick(deltaTime, currentTime, ct);
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         _movement.Tick(deltaTime, currentTime, ct);
+        var ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        MovementAvgMs = MovementAvgMs == 0 ? ms : (MovementAvgMs * 0.99) + (ms * 0.01);
+        MovementPeakMs = System.Math.Max(MovementPeakMs, ms);
     }
+
+    /// <summary>Movement system cost (ms per shard tick), for <c>ia stats</c>.</summary>
+    public double MovementAvgMs { get; private set; }
+
+    public double MovementPeakMs { get; set; }
+
+    /// <summary>The decision system of this shard (perf counters for <c>ia stats</c>).</summary>
+    public NpcBehaviorSystem Behavior => _behavior;
 
     public void MoveTo(CharacterEntity npc, Vector3 destination)
     {
@@ -52,6 +64,15 @@ public class AIEngine
     public void ClearPatrol(CharacterEntity npc)
     {
         _movement.ClearPatrol(npc);
+    }
+
+    /// <summary>Gives the NPC a home (its spawn point): IA v2 leashes it back there when it chases too far.</summary>
+    public void SetHome(CharacterEntity npc, Vector3 home)
+    {
+        if (npc.NpcMovement is { } comp)
+        {
+            comp.Brain.SetHome(home, comp.WanderRadius);
+        }
     }
 
     public void Wander(CharacterEntity npc, Vector3 center, float radius = NpcMovementSystem.WanderDefaultRadius)

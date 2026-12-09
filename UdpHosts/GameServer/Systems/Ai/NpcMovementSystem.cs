@@ -30,7 +30,7 @@ public sealed class NpcMovementSystem
     // Default wander radius when a caller omits one (world units, horizontal).
     public const float WanderDefaultRadius = 15f;
 
-    private const float _repathInterval = 1.0f;
+    private const float _repathInterval = 0.5f;
     private const float _airControlMultiplier = 0.25f;
     private const float _walkMinSpeed = 0.5f; // horizontal speed below which a grounded NPC reads Standing, at/above reads Walking
     private const float _timeToTopSpeed = 0.25f;
@@ -97,8 +97,8 @@ public sealed class NpcMovementSystem
     // radius for the leg endpoint, and the minimum leg length below which that side is treated as blocked (hold instead
     // of strafing into a wall).
     private const float _strafeLegDistance = 3.5f;
-    private const float _strafePauseMin = 2f;
-    private const float _strafePauseMax = 4f;
+    private const float _strafePauseMin = 0.8f;
+    private const float _strafePauseMax = 2f;
     private const float _maneuverSnapRadius = 6f;
     private const float _strafeMinLeg = 1f;
 
@@ -106,6 +106,7 @@ public sealed class NpcMovementSystem
     // nudges the gap slightly past CombatDist doesn't immediately trigger a full approach (which would drag the NPC in).
     private const float _combatApproachHysteresis = 1.5f;
     private const float _nestReleaseDistance = 3f;
+    private const float _formationTolerance = 4f;   // farther than this from its ring slot: walk back to it
 
     private static readonly float _bipedMinNormalZ = MathF.Cos(75f * MathF.PI / 180f);
 
@@ -628,6 +629,11 @@ public sealed class NpcMovementSystem
         }
 
         var distance = HorizontalDistance(npc.Position, target.Position);
+
+        // IA v2: hidden target -> head for where it was last seen; otherwise approach its own slot of the pack ring
+        Vector3? slot = comp.FormationDir is { } fd ? target.Position + (fd * comp.CombatDist) : null;
+        var goal = comp.CombatChasePoint ?? slot ?? target.Position;
+        var hiddenGoal = comp.CombatChasePoint ?? target.Position;
         if (comp.CombatMinDist > 0f && distance < comp.CombatMinDist)
         {
             // Too close: back away along the target->npc line to re-establish the standoff band.
@@ -649,26 +655,30 @@ public sealed class NpcMovementSystem
         {
             // Out of standoff range (beyond the hysteresis band): close in (keep the stored destination fresh for the
             // periodic repath).
-            comp.UpdateDestination(target.Position);
+            comp.UpdateDestination(goal);
             if (!comp.IsMoving)
             {
-                comp.SetDestination(target.Position);
+                comp.SetDestination(goal);
             }
         }
         else if (!comp.CombatHasLos)
         {
             // In range but the target is behind cover: flank toward it (the navmesh routes around the obstruction) to
             // regain line of sight. The body stays facing the target via CombatFacing.
-            comp.UpdateDestination(target.Position);
+            comp.UpdateDestination(hiddenGoal);
             if (!comp.IsMoving)
             {
-                comp.SetDestination(target.Position);
+                comp.SetDestination(hiddenGoal);
             }
         }
         else if (comp.IsMoving)
         {
             // A strafe leg is already in progress: let it play out (arrival re-arms this branch next tick).
             return;
+        }
+        else if (slot is { } slotPoint && HorizontalDistance(npc.Position, slotPoint) > _formationTolerance && TryMoveToSlot(npc, comp, slotPoint))
+        {
+            // In range but away from its place in the pack ring: spread out around the target before juking
         }
         else
         {
@@ -702,6 +712,29 @@ public sealed class NpcMovementSystem
     /// <param name="comp">The NPC's movement component (holds the strafe side and maneuver timer).</param>
     /// <param name="targetPos">The combat target's world position (the standoff circle center).</param>
     /// <returns>True when a walkable strafe leg was started; false when the side is blocked.</returns>
+    private bool TryMoveToSlot(CharacterEntity npc, NpcMovementComponent comp, Vector3 slotPoint)
+    {
+        var dest = new Vector3(slotPoint.X, slotPoint.Y, npc.Position.Z);
+        var nav = NavigationOf(npc, comp).Mesh;
+        if (nav.IsLoaded)
+        {
+            if (!nav.FindNearestPoly(dest, _maneuverSnapRadius, out _, out var snapped))
+            {
+                return false;
+            }
+
+            dest = snapped;
+        }
+
+        if (HorizontalDistance(npc.Position, dest) <= _formationTolerance)
+        {
+            return false;
+        }
+
+        comp.SetDestination(dest);
+        return true;
+    }
+
     private bool TryBeginStrafeLeg(CharacterEntity npc, NpcMovementComponent comp, Vector3 targetPos)
     {
         var offset = new Vector3(npc.Position.X - targetPos.X, npc.Position.Y - targetPos.Y, 0f);

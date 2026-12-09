@@ -7,6 +7,7 @@ using GameServer.Entities.Character;
 using GameServer.Enums;
 using GameServer.Navigation;
 using GameServer.Systems.Ai.Behavior;
+using GameServer.Systems.Ai.Brain;
 
 namespace GameServer.Systems.Ai;
 
@@ -46,6 +47,9 @@ public sealed class NpcMovementComponent
     public NavigationLayer? Navigation { get; set; }
 
     public NpcBehaviorConfig Behavior { get; }
+
+    /// <summary>Decision state (IA v2): state machine, home/leash and threat table.</summary>
+    public NpcBrain Brain { get; } = new();
     public NpcSpeeds Speeds { get; }
     public Vector3 Destination { get; private set; }
 
@@ -100,6 +104,16 @@ public sealed class NpcMovementComponent
     public float CombatDist { get; private set; }
     public float CombatMinDist { get; private set; }
     public bool HasCombat => CombatTargetId != 0;
+
+    /// <summary>IA v2: where to go while the target is hidden (the last place it was seen). Null = no chase.</summary>
+    public Vector3? CombatChasePoint { get; private set; }
+
+    /// <summary>IA v2: direction from the target to this NPC's place in the pack's ring. Null = no formation.</summary>
+    public Vector3? FormationDir { get; private set; }
+
+    public void SetCombatChasePoint(Vector3? point) => CombatChasePoint = point;
+
+    public void SetFormationDir(Vector3? direction) => FormationDir = direction;
 
     public Vector3? Nest { get; private set; }
     public bool NestReleased { get; private set; }
@@ -298,6 +312,8 @@ public sealed class NpcMovementComponent
         CombatTargetId = 0;
         CombatDist = 0f;
         CombatMinDist = 0f;
+        CombatChasePoint = null;
+        FormationDir = null;
         CombatHasLos = false;
         HasCombatFacing = false;
         CombatFacing = Vector3.Zero;

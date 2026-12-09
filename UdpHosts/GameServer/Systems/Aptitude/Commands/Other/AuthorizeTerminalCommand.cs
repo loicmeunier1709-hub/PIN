@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using AeroMessages.GSS.Character.Controller;
 using GameServer.Entities.Character;
 using GameServer.StaticDB.Records.customdata;
@@ -28,11 +28,28 @@ public class AuthorizeTerminalCommand : Command, ICommand
 
         var target = context.Targets.Peek();
 
+        // Some terminals run it the other way round: the printer applies an effect to the player, whose chain then
+        // targets the initiator, so Self is the player and the target is the terminal
+        if (target is not CharacterEntity && context.Self is CharacterEntity { IsPlayerControlled: true } self)
+        {
+            terminal = target;
+            target = self;
+        }
+
         if (target is CharacterEntity character)
         {
             if (!character.IsPlayerControlled)
             {
                 Logger.Information("{Command} {CommandId} skips because target is not a player (should this really be happening, why did we target an NPC with this?)", nameof(AuthorizeTerminalCommand), Params.Id);
+                result.SetPass();
+                return;
+            }
+
+            // The workbench (molecular printer) only shows a "coming soon" picture in the last client, this server opens
+            // its own printer window instead
+            if (Params.TerminalType == global::GameServer.Systems.Crafting.CraftingService.WorkbenchTerminalType)
+            {
+                global::GameServer.Systems.Crafting.CraftingService.OpenWindow(context.Shard, character.Player);
                 result.SetPass();
                 return;
             }

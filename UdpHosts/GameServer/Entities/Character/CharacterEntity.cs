@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -137,6 +137,12 @@ public sealed partial class CharacterEntity : BaseAptitudeEntity, IAptitudeTarge
     public bool IsHidden { get; private set; }
 
     public bool NotTargetable { get; set; }
+
+    /// <summary>An NPC ally (like Rivers in Crash Down) that picks hostile NPCs as targets, not only players</summary>
+    public bool FightsNpcs { get; set; }
+
+    /// <summary>Admin god mode (command <c>god</c>): the character takes no damage.</summary>
+    public bool GodMode { get; set; }
 
     /// <summary>
     ///     Set by TurretControlCommand (status effect 1368). The NPC stops acting on its own and instead drives the

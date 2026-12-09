@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -440,15 +440,15 @@ public class EntityManager
             // Battleframe Station
             SpawnDeployable(395, new Vector3(170.84642f, 243.20822f, 491.71597f), new Quaternion(0f, 0f, 0.92874485f, 0.37071964f));
 
-            // Thumper
-            _shard.EncounterMan.CreateThumper(20, new Vector3(158.3f, 249.3f, 491.93f), aero, SDBInterface.GetResourceNodeBeaconCalldownCommandDef(766269));
+            // Thumper: the test thumper is off, with waves and rewards it would draw creatures to the spawn point
+            // _shard.EncounterMan.CreateThumper(20, new Vector3(158.3f, 249.3f, 491.93f), aero, SDBInterface.GetResourceNodeBeaconCalldownCommandDef(766269));
 
             // Datapad
             SpawnCarryable(26, new Vector3(160.3f, 250.3f, 491.93f));
         }
 
-        // Checkerboard, Harvester/Crash Down
-        if (_shard.ZoneId == 12 || _shard.ZoneId == 1003)
+        // Checkerboard (Crash Down runs its own mission now)
+        if (_shard.ZoneId == 12)
         {
             // Battleframe Station
             SpawnDeployable(395, new Vector3(0, 0, 0f), Quaternion.Identity);
@@ -560,6 +560,20 @@ public class EntityManager
     public bool TryGetContentDeployable(string contentId, out DeployableEntity deployable)
     {
         return _contentDeployables.TryGetValue(contentId, out deployable);
+    }
+
+    /// <summary>The content id of a deployable placed from the zone's content files, null for any other.</summary>
+    public string ContentIdOf(DeployableEntity deployable)
+    {
+        foreach (var pair in _contentDeployables)
+        {
+            if (pair.Value == deployable)
+            {
+                return pair.Key;
+            }
+        }
+
+        return null;
     }
 
     public void SpawnZoneEntities(uint zoneId)

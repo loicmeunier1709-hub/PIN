@@ -53,6 +53,7 @@ public class TeleportServerCommand : ServerCommand
 
     private bool TryParseFloat(string input, out float result)
     {
-        return float.TryParse(input, out result);
+        // Accept 12.5 as well as 12,5 whatever the Windows language
+        return float.TryParse(input.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out result);
     }
 }

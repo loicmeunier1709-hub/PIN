@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Text;
 using AeroMessages.Common;
@@ -75,6 +75,13 @@ public class ChatService
     {
         var response = PrepareSingleMessage(message, channel, null);
         player.NetChannels[ChannelType.UnreliableGss].SendMessage(response, _shard.InstanceId);
+    }
+
+    /// <summary>Like <see cref="SendToPlayer"/> but on the reliable channel, for messages that must all arrive in order</summary>
+    public void SendToPlayerReliable(string message, ChatChannel channel, INetworkClient player)
+    {
+        var response = PrepareSingleMessage(message, channel, null);
+        player.NetChannels[ChannelType.ReliableGss].SendMessage(response, _shard.InstanceId);
     }
 
     public void SendToAll(string message, ChatChannel channel, IEntity sender)

@@ -130,9 +130,9 @@ public class LootService
     /// <param name="lootIndex">The slot index within the loot object being collected.</param>
     /// <param name="requestedSdbId">The item id the client expects to collect.</param>
     /// <returns>True when the loot was collected successfully; false otherwise.</returns>
-    public List<LootRollResult> GrantLoot(INetworkClient client, IPlayer player, uint lootTableId, int level)
+    public List<LootRollResult> GrantLoot(INetworkClient client, IPlayer player, uint lootTableId, int level, int quality = -1)
     {
-        var context = new LootRollContext { Level = level, RequiredLevelWindow = _rules.RequiredLevelWindow, RequiredLevelBelow = _rules.RequiredLevelBelow };
+        var context = new LootRollContext { Level = level, Quality = quality, RequiredLevelWindow = _rules.RequiredLevelWindow, RequiredLevelBelow = _rules.RequiredLevelBelow };
         var results = LootRoller.Roll(lootTableId, context, _rng);
         foreach (var result in results)
         {

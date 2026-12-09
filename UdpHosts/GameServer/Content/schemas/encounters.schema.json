@@ -19,6 +19,9 @@
           },
           {
             "$ref": "#/$defs/melding_repulsor"
+          },
+          {
+            "$ref": "#/$defs/watchtower_capture"
           }
         ]
       }
@@ -216,6 +219,282 @@
       "required": [
         "type",
         "position"
+      ],
+      "additionalProperties": false
+    },
+    "watchtower_capture": {
+      "type": "object",
+      "description": "A watchtower held by a hostile garrison, the players take it by killing the garrison and the hostiles take it back after a while",
+      "properties": {
+        "type": {
+          "const": "watchtower-capture"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "outpost": {
+          "$ref": "common.schema.json#/$defs/uint32",
+          "description": "Outpost id in the zone's outposts file"
+        },
+        "region": {
+          "$ref": "common.schema.json#/$defs/id",
+          "description": "Spawn region of the garrison"
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/id"
+          },
+          "description": "Deployable ids that only work while the friendly faction holds the tower"
+        },
+        "hostile_faction": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "friendly_faction": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "retake_seconds": {
+          "$ref": "common.schema.json#/$defs/range",
+          "description": "How long the players keep the tower"
+        },
+        "captured_message": {
+          "type": "string"
+        },
+        "lost_message": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "common.schema.json#/$defs/source"
+        },
+        "edited": {
+          "$ref": "common.schema.json#/$defs/edited"
+        },
+        "notes": {
+          "$ref": "common.schema.json#/$defs/notes"
+        },
+        "captured_banner": {
+          "$ref": "common.schema.json#/$defs/uint32",
+          "description": "SDB text shown as a banner when the players take the tower, e.g. 151405"
+        },
+        "lost_banner": {
+          "$ref": "common.schema.json#/$defs/uint32",
+          "description": "SDB text shown as a banner when the hostiles take it back, e.g. 151407"
+        },
+        "banner_range": {
+          "type": "number",
+          "minimum": 0,
+          "description": "How close a player has to be to see the banners, 1000 m when left out"
+        },
+        "terminal": {
+          "$ref": "common.schema.json#/$defs/id",
+          "description": "Deployable id of the watchtower terminal, players hack it once the garrison is dead"
+        },
+        "cleared_message": {
+          "type": "string"
+        },
+        "arc_name": {
+          "$ref": "common.schema.json#/$defs/uint32",
+          "description": "SDB text of the encounter frame, e.g. 837246"
+        },
+        "arc_kill_text": {
+          "$ref": "common.schema.json#/$defs/uint32",
+          "description": "SDB text while the garrison stands, e.g. 289845"
+        },
+        "arc_hack_text": {
+          "$ref": "common.schema.json#/$defs/uint32",
+          "description": "SDB text once the terminal can be hacked, e.g. 248575"
+        },
+        "bomb": {
+          "type": "object",
+          "description": "The Chosen bomb that can come once the garrison is dead",
+          "properties": {
+            "chance": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "seconds": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "position": {
+              "$ref": "common.schema.json#/$defs/vector3"
+            },
+            "generators": {
+              "type": "array",
+              "items": {
+                "$ref": "common.schema.json#/$defs/vector3"
+              }
+            },
+            "bomb_type": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "disarmed_type": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "generator_type": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "generators_text": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "defuse_text": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "defused_banner": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "exploded_banner": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "arrived_message": {
+              "type": "string"
+            },
+            "defused_message": {
+              "type": "string"
+            },
+            "exploded_message": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "attack": {
+          "type": "object",
+          "description": "A Chosen squad that attacks the tower while the players hold it",
+          "properties": {
+            "from": {
+              "$ref": "common.schema.json#/$defs/vector3"
+            },
+            "members": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "monster": {
+                    "$ref": "common.schema.json#/$defs/uint32"
+                  },
+                  "count": {
+                    "$ref": "common.schema.json#/$defs/range"
+                  }
+                },
+                "required": [
+                  "monster"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "level": {
+              "$ref": "common.schema.json#/$defs/range"
+            },
+            "capture_seconds": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "capture_radius": {
+              "type": "number"
+            },
+            "give_up_seconds": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "arc_name": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "arc_text": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "attack_banner": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "defended_banner": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "attack_message": {
+              "type": "string"
+            },
+            "defended_message": {
+              "type": "string"
+            },
+            "pod_type": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "pod_seconds": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "squads": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "$ref": "common.schema.json#/$defs/vector3"
+                  },
+                  "members": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "monster": {
+                          "$ref": "common.schema.json#/$defs/uint32"
+                        },
+                        "count": {
+                          "$ref": "common.schema.json#/$defs/range"
+                        }
+                      },
+                      "required": [
+                        "monster"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "from"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "squad_count": {
+              "$ref": "common.schema.json#/$defs/range"
+            },
+            "spread": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "spawner": {
+          "type": "object",
+          "description": "The Chosen device that brings the garrison back",
+          "properties": {
+            "type": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "position": {
+              "$ref": "common.schema.json#/$defs/vector3"
+            },
+            "respawn_seconds": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "arc_text": {
+              "$ref": "common.schema.json#/$defs/uint32"
+            },
+            "destroyed_message": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "outpost",
+        "region",
+        "retake_seconds"
       ],
       "additionalProperties": false
     }

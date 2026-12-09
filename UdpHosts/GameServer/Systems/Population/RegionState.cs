@@ -19,6 +19,9 @@ public sealed class RegionState(SpawnRegion region, SpawnTable table, Population
 
     public bool IsActive { get; internal set; }
 
+    /// <summary>A suspended region spawns nothing, e.g. a watchtower garrison while the players hold the tower.</summary>
+    public bool Suspended { get; set; }
+
     public List<NpcGroup> Groups { get; } = [];
 
     public List<ulong> Respawns { get; } = [];

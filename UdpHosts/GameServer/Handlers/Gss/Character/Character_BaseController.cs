@@ -26,7 +26,7 @@ using LoadoutVisualType = AeroMessages.GSS.Character.LoadoutConfig_Visual.Loadou
 namespace GameServer.Handlers.Gss.Character;
 
 [Typecode(GssCharacterView.BaseController)]
-public static class Character_BaseController
+public static partial class Character_BaseController
 {
     private const uint SelfReviveCurrencySdbId = 30101;
     private const uint SelfReviveCost = 250;
@@ -131,7 +131,46 @@ public static class Character_BaseController
         var queues = string.Join(", ", request.Queues.Select(q => $"{q.QueueId}/{q.DifficultyId}"));
 
         _logger.Information("MatchQueue from {CharacterId:X}: Queues [{Queues}], RequestId {RequestId}, SkipMatchmaking {SkipMatchmaking}", player.CharacterId, queues, request.RequestId, request.SkipMatchmaking);
+
+        // No matchmaking yet: the first queue that is a known zone starts a fresh instance of it for the player alone
+        var networkPlayer = (INetworkPlayer)client;
+        foreach (var queue in request.Queues)
+        {
+            if (!_queueZones.TryGetValue(queue.QueueId, out var zoneId) || !global::GameServer.Test.DataUtils.TryGetZone(zoneId, out var target))
+            {
+                continue;
+            }
+
+            networkPlayer.SendDebugChat($"Préparation de l'instance : {target.Name} (zone {zoneId})...");
+            var source = networkPlayer.AssignedShard;
+            _ = System.Threading.Tasks.Task.Run(() =>
+            {
+                var instance = InstanceTransfer.Shards.CreateInstance(zoneId);
+                source.Post(() => InstanceTransfer.TryStart(networkPlayer, instance, target.POIs.TryGetValue("spawn", out var spawn) ? spawn : Vector3.Zero));
+            });
+            return;
+        }
+
+        networkPlayer.SendDebugChat($"Aucune zone connue pour la file {queues}.");
     }
+
+    // webapi."ZoneSettings" of RIN (sql/Data/ZoneSettings.sql): queue id -> zone id
+    private static readonly System.Collections.Generic.Dictionary<uint, uint> _queueZones = new()
+    {
+        [1] = 1051, // Baneclaw
+        [2] = 1054, // Devil's Tusk Warfront
+        [3] = 1028, // Diamondhead intro
+        [4] = 863, // Jungle Cliffs
+        [5] = 1022, // Kanaloa
+        [6] = 833, // Melding fragment Blackwater Anomaly
+        [7] = 1069, // Operation Miru
+        [8] = 1003, // Chapter 1: Crash Down
+        [9] = 864, // Chapter 1: Bandit Cave
+        [10] = 861, // Chapter 1: Proving Ground
+        [11] = 1007, // Chapter 1: Power Grab
+        [12] = 1008, // Chapter 1: Risky Business
+        [13] = 833, // Chapter 1: Blackwater Anomaly
+    };
 
     [MessageID(GssCharacterCommand.FetchQueueInfo)]
     public static void FetchQueueInfo(NetworkClient client, IShard shard, IPlayer player, ulong entityId, GamePacket packet)
@@ -216,6 +255,10 @@ public static class Character_BaseController
         if (packet.Unpack<PlayerReady>() is { StreamingComplete: not 0 })
         {
             player.StreamingComplete();
+
+            // A voiced greeting once the world is on screen
+            var networkPlayer = (INetworkPlayer)client;
+            shard.Post(() => global::GameServer.Systems.Dialog.DialogLines.Play(shard, networkPlayer, global::GameServer.Systems.Dialog.DialogLines.Pick(global::GameServer.Systems.Dialog.DialogLines.Greeting)), 5000);
         }
 
         FriendsList.ReportOnline((INetworkPlayer)client);
@@ -417,6 +460,43 @@ public static class Character_BaseController
     {
         var request = packet.Unpack<UpdateFriendStatus>();
         FriendsList.Update((INetworkPlayer)client, request);
+    }
+
+    private static uint _nextScanId = 1;
+
+    /// <summary>The scan hammer: reads what the ground holds where the player stands, see <see cref="Systems.Resources.ResourceMap" />.</summary>
+    [MessageID(GssCharacterCommand.GeographicalReportRequest)]
+    public static void ScanHammerReport(NetworkClient client, IShard shard, IPlayer player, ulong entityId, GamePacket packet)
+    {
+        var request = packet.Unpack<GeographicalReportRequest>();
+        var character = player.CharacterEntity;
+        if (character == null)
+        {
+            return;
+        }
+
+        var position = character.Position;
+        var valid = request.Feedback == GeographicalReportRequest.ClientGeographicalReportRequestFeedback.OK;
+        var (ores, richness, _) = Systems.Resources.ResourceMap.At(shard, position);
+        var quality = (ushort)Math.Clamp((int)MathF.Round(richness * 500f), 1, 1000);
+
+        var response = new GeographicalReportResponse
+        {
+            ScanId = _nextScanId++,
+            Position = position,
+            Valid = (byte)(valid ? 1 : 0),
+            Composition = valid
+                ? ores.Select(ore => new ResourceCompositionData { ItemTypeId = ore.Ore, ResourceQuality = quality, Percent = ore.Share * 100f }).ToArray()
+                : Array.Empty<ResourceCompositionData>(),
+        };
+
+        client.NetChannels[ChannelType.ReliableGss].SendMessage(response, character.EntityId);
+
+        if (valid && client is INetworkPlayer networkPlayer)
+        {
+            var parts = string.Join(", ", ores.Select(ore => $"{Systems.Resources.ResourceMap.OreNames[ore.Ore]} {ore.Share * 100f:0} %"));
+            shard.Chat.SendToPlayer($"Scan : {parts} - richesse {richness * 100f:0} %", ChatChannel.Zone, networkPlayer);
+        }
     }
 
     [MessageID(GssCharacterCommand.MapOpened)]

@@ -1,0 +1,57 @@
+{
+  "$schema": "../schemas/spawn-tables.schema.json",
+  "spawn_tables": [
+    {
+      "id": "chosen-watchtower-garrison",
+      "level": [
+        18,
+        20
+      ],
+      "respawn_seconds": [
+        240,
+        420
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "solo",
+          "spread": 25,
+          "members": [
+            {
+              "monster": 326,
+              "count": [
+                2,
+                3
+              ]
+            },
+            {
+              "monster": 281,
+              "count": 1
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "solo",
+          "spread": 25,
+          "members": [
+            {
+              "monster": 2097,
+              "count": 1
+            },
+            {
+              "monster": 326,
+              "count": 2
+            },
+            {
+              "monster": 2157,
+              "count": 1
+            }
+          ]
+        }
+      ],
+      "edited": true,
+      "notes": "Ajout perso : garnison des Elus sur les tours tenues par les Elus. Pas d'Assaut Elu (571) : ses armes 75684/75685 n'existent pas dans RootItem, il apparait sans arme"
+    }
+  ]
+}

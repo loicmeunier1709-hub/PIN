@@ -6,7 +6,11 @@
       "table": "brontodon-herd",
       "shape": {
         "type": "circle",
-        "center": [-1287, 254, 539],
+        "center": [
+          -1287,
+          254,
+          539
+        ],
         "radius": 40
       },
       "population": 2,
@@ -17,7 +21,11 @@
       "table": "brontodon-herd",
       "shape": {
         "type": "circle",
-        "center": [-1409, 442, 534],
+        "center": [
+          -1409,
+          442,
+          534
+        ],
         "radius": 50
       },
       "population": 2,
@@ -28,11 +36,31 @@
       "table": "brontodon-herd",
       "shape": {
         "type": "circle",
-        "center": [-1308, 110, 529],
+        "center": [
+          -1308,
+          110,
+          529
+        ],
         "radius": 40
       },
       "population": 1,
       "notes": "A Herdmaster, a Brontodon and an Elder in the 2017-04-29 replay"
+    },
+    {
+      "id": "ne-chosen-broken-shores-tower",
+      "table": "chosen-watchtower-garrison",
+      "shape": {
+        "type": "circle",
+        "center": [
+          -552,
+          -1180,
+          561
+        ],
+        "radius": 35
+      },
+      "population": 2,
+      "edited": true,
+      "notes": "Ajout perso : Tour de guet des Rivages Brises (avant-poste 26), tenue par les Elus dans les donnees du jeu"
     }
   ]
 }

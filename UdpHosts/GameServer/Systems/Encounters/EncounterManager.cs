@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -83,13 +83,32 @@ public class EncounterManager
         return thumper;
     }
 
+    /// <summary>The Crash Down mission when this shard is an instance of its zone</summary>
+    public CrashDown CrashDown { get; private set; }
+
     public void SpawnZoneEncounters(uint zoneId)
     {
         var content = _shard.Content;
+        if (zoneId == CrashDown.ZoneId && global::GameServer.Test.DataUtils.TryGetZone(zoneId, out var crashZone))
+        {
+            var guid = _shard.GetNextGuid((byte)Controller.Encounter);
+            CrashDown = new CrashDown(_shard, guid, crashZone.POIs.TryGetValue("spawn", out var spawn) ? spawn : Vector3.Zero);
+            Add(guid, CrashDown);
+            StartUpdatingEncounter(CrashDown);
+        }
+
         foreach (var repulsor in content.Encounters.OfType<ZoneMeldingRepulsor>())
         {
             var guid = _shard.GetNextGuid((byte)Controller.Encounter);
             Add(guid, new MeldingRepulsor(_shard, guid, [], repulsor.ToRecord(zoneId)));
+        }
+
+        foreach (var tower in content.Encounters.OfType<ZoneWatchtowerCapture>())
+        {
+            var guid = _shard.GetNextGuid((byte)Controller.Encounter);
+            var capture = new WatchtowerCapture(_shard, guid, tower);
+            Add(guid, capture);
+            StartUpdatingEncounter(capture);
         }
 
         foreach (var race in content.Encounters.OfType<ZoneLgvRace>())
@@ -160,7 +179,8 @@ public class EncounterManager
         {
             _lastUpdateFlush = currentTime;
 
-            foreach (var encounter in _encountersToUpdate)
+            // A copy: an encounter that ends in its update stops updating, which changes the set
+            foreach (var encounter in _encountersToUpdate.ToList())
             {
                 // todo add update queue
                 encounter.OnUpdate(currentTime);

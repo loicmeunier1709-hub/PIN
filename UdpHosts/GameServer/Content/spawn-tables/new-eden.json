@@ -1,0 +1,2492 @@
+{
+  "$schema": "../schemas/spawn-tables.schema.json",
+  "spawn_tables": [
+    {
+      "id": "aranhas-niv5",
+      "level": [
+        4,
+        7
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2345,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 2342,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2342,
+              "count": [
+                2,
+                3
+              ]
+            },
+            {
+              "monster": 2343,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2344,
+              "count": 1
+            },
+            {
+              "monster": 2342,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 2345,
+              "count": [
+                1,
+                3
+              ]
+            }
+          ]
+        }
+      ],
+      "edited": true,
+      "notes": "Nid d'Aranhas : ouvrières, Aranhas, cracheuses et parfois un soldat"
+    },
+    {
+      "id": "aranhas-niv12",
+      "level": [
+        11,
+        14
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2345,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 2342,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2342,
+              "count": [
+                2,
+                3
+              ]
+            },
+            {
+              "monster": 2343,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2344,
+              "count": 1
+            },
+            {
+              "monster": 2342,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 2345,
+              "count": [
+                1,
+                3
+              ]
+            }
+          ]
+        }
+      ],
+      "edited": true,
+      "notes": "Nid d'Aranhas : ouvrières, Aranhas, cracheuses et parfois un soldat"
+    },
+    {
+      "id": "aranhas-niv20",
+      "level": [
+        19,
+        22
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2345,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 2342,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2342,
+              "count": [
+                2,
+                3
+              ]
+            },
+            {
+              "monster": 2343,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2344,
+              "count": 1
+            },
+            {
+              "monster": 2342,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 2345,
+              "count": [
+                1,
+                3
+              ]
+            }
+          ]
+        }
+      ],
+      "edited": true,
+      "notes": "Nid d'Aranhas : ouvrières, Aranhas, cracheuses et parfois un soldat"
+    },
+    {
+      "id": "hissers-niv12",
+      "level": [
+        11,
+        14
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2358,
+              "count": [
+                2,
+                3
+              ]
+            },
+            {
+              "monster": 2360,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2361,
+              "count": 1
+            },
+            {
+              "monster": 2358,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 1030,
+              "count": [
+                2,
+                4
+              ]
+            }
+          ]
+        }
+      ],
+      "edited": true,
+      "notes": "Hissers des marais, cracheurs, soldat et nichée"
+    },
+    {
+      "id": "hissers-niv20",
+      "level": [
+        19,
+        22
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2358,
+              "count": [
+                2,
+                3
+              ]
+            },
+            {
+              "monster": 2360,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2361,
+              "count": 1
+            },
+            {
+              "monster": 2358,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 1030,
+              "count": [
+                2,
+                4
+              ]
+            }
+          ]
+        }
+      ],
+      "edited": true,
+      "notes": "Hissers des marais, cracheurs, soldat et nichée"
+    },
+    {
+      "id": "culex-niv15",
+      "level": [
+        14,
+        17
+      ],
+      "respawn_seconds": [
+        240,
+        420
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 241,
+              "count": [
+                2,
+                3
+              ]
+            },
+            {
+              "monster": 1189,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 348,
+              "count": 1
+            },
+            {
+              "monster": 241,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      ],
+      "edited": true,
+      "notes": "Culex et essaims, parfois un Culex massif"
+    },
+    {
+      "id": "threshers-niv18",
+      "level": [
+        17,
+        20
+      ],
+      "respawn_seconds": [
+        300,
+        600
+      ],
+      "groups": [
+        {
+          "weight": 2,
+          "style": "solo",
+          "members": [
+            {
+              "monster": 347,
+              "count": 1
+            },
+            {
+              "monster": 506,
+              "count": [
+                0,
+                1
+              ]
+            }
+          ],
+          "spread": 30
+        },
+        {
+          "weight": 1,
+          "style": "solo",
+          "members": [
+            {
+              "monster": 507,
+              "count": 1
+            },
+            {
+              "monster": 347,
+              "count": 1
+            }
+          ],
+          "spread": 30
+        }
+      ],
+      "edited": true,
+      "notes": "Threshers des côtes, chacun à sa place"
+    },
+    {
+      "id": "kestrels-niv15",
+      "level": [
+        14,
+        17
+      ],
+      "respawn_seconds": [
+        240,
+        480
+      ],
+      "groups": [
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1442,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2412,
+              "count": 1
+            },
+            {
+              "monster": 1442,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      ],
+      "edited": true,
+      "notes": "Storm Kestrels, jeunes et adultes"
+    },
+    {
+      "id": "crabes-araignees-niv10",
+      "level": [
+        9,
+        12
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2368,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 2369,
+              "count": 1
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2371,
+              "count": 1
+            },
+            {
+              "monster": 2368,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      ],
+      "edited": true,
+      "notes": "Crabes-araignées"
+    },
+    {
+      "id": "bandits-niv10",
+      "level": [
+        8,
+        12
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 514,
+              "count": [
+                2,
+                3
+              ]
+            },
+            {
+              "monster": 1741,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 514,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 1743,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 894,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2394,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 514,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bandits-niv18",
+      "level": [
+        16,
+        20
+      ],
+      "respawn_seconds": [
+        240,
+        420
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 529,
+              "count": [
+                2,
+                3
+              ]
+            },
+            {
+              "monster": 1742,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2394,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 529,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 1743,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1886,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 529,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "elus-patrouille-niv20",
+      "level": [
+        19,
+        22
+      ],
+      "respawn_seconds": [
+        360,
+        720
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "solo",
+          "members": [
+            {
+              "monster": 326,
+              "count": [
+                2,
+                3
+              ]
+            },
+            {
+              "monster": 281,
+              "count": 1
+            }
+          ],
+          "spread": 20
+        },
+        {
+          "weight": 1,
+          "style": "solo",
+          "members": [
+            {
+              "monster": 2157,
+              "count": 1
+            },
+            {
+              "monster": 326,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 543,
+              "count": 1
+            }
+          ],
+          "spread": 20
+        }
+      ],
+      "edited": true,
+      "notes": "Patrouille d'Élus hors des tours"
+    },
+    {
+      "id": "skivers-niv12",
+      "level": [
+        10,
+        14
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2323,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 2327,
+              "count": [
+                1,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2323,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 2324,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2325,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 2329,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stridevipers-niv10",
+      "level": [
+        8,
+        12
+      ],
+      "respawn_seconds": [
+        180,
+        300
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "solo",
+          "members": [
+            {
+              "monster": 1425,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1425,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tiques-centauri-niv14",
+      "level": [
+        12,
+        16
+      ],
+      "respawn_seconds": [
+        150,
+        300
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1404,
+              "count": [
+                3,
+                6
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1404,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 1754,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1755,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 1404,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nautiles-niv16",
+      "level": [
+        14,
+        18
+      ],
+      "respawn_seconds": [
+        240,
+        480
+      ],
+      "groups": [
+        {
+          "weight": 4,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2413,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "solo",
+          "members": [
+            {
+              "monster": 884,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "requins-toxiques-niv20",
+      "level": [
+        18,
+        22
+      ],
+      "respawn_seconds": [
+        300,
+        600
+      ],
+      "groups": [
+        {
+          "weight": 1,
+          "style": "solo",
+          "members": [
+            {
+              "monster": 888,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "punks-cyber-niv14",
+      "level": [
+        12,
+        16
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1741,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 2661,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2661,
+              "count": [
+                2,
+                3
+              ]
+            },
+            {
+              "monster": 2775,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1742,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 1741,
+              "count": [
+                2,
+                3
+              ]
+            },
+            {
+              "monster": 2775,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hors-la-loi-black-hills-niv16",
+      "level": [
+        14,
+        18
+      ],
+      "respawn_seconds": [
+        240,
+        420
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1304,
+              "count": [
+                2,
+                4
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1766,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 1304,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2658,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 1304,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "raspers-niv14",
+      "level": [
+        12,
+        16
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2378,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 2376,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2378,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 2377,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 2697,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2380,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 2378,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scorchers-niv18",
+      "level": [
+        16,
+        20
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2336,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 2338,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2336,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 2337,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 1793,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 3142,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 2336,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "firejackets-niv16",
+      "level": [
+        14,
+        18
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 938,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 1795,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 938,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 1791,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gremlins-niv6",
+      "level": [
+        4,
+        8
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1422,
+              "count": [
+                2,
+                4
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1422,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 1666,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "renards-dire-niv8",
+      "level": [
+        6,
+        10
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1414,
+              "count": [
+                2,
+                4
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1420,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 1414,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rockhogs-niv5",
+      "level": [
+        3,
+        7
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1415,
+              "count": [
+                2,
+                4
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "harpies-niv12",
+      "level": [
+        10,
+        14
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1403,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "solo",
+          "members": [
+            {
+              "monster": 1403,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gurgons-niv15",
+      "level": [
+        13,
+        17
+      ],
+      "respawn_seconds": [
+        240,
+        480
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "solo",
+          "members": [
+            {
+              "monster": 1421,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "titanomoths-niv12",
+      "level": [
+        10,
+        14
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1419,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rhinadons-niv18",
+      "level": [
+        16,
+        20
+      ],
+      "respawn_seconds": [
+        300,
+        600
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "solo",
+          "members": [
+            {
+              "monster": 1423,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ankylots-niv10",
+      "level": [
+        8,
+        12
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1427,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1730,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 1427,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "crawlers-mites-niv9",
+      "level": [
+        7,
+        11
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2711,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 1426,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2711,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 1417,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 2372,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "melding-niv22",
+      "level": [
+        20,
+        24
+      ],
+      "respawn_seconds": [
+        240,
+        480
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2384,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 2386,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2384,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 2388,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 2389,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "blood-kings-niv20",
+      "level": [
+        18,
+        22
+      ],
+      "respawn_seconds": [
+        240,
+        420
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1231,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 1232,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1231,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 1238,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 1230,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1236,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 1231,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "buzzards-niv12",
+      "level": [
+        10,
+        14
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1733,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 2315,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1733,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 2314,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 2393,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1737,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 1733,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "chimera-niv16",
+      "level": [
+        14,
+        18
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1744,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 1745,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1744,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 1747,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 2392,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1885,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 1744,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "braconniers-niv14",
+      "level": [
+        12,
+        16
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1476,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 2453,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1476,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 2454,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 2456,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2455,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 1476,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reapers-niv18",
+      "level": [
+        16,
+        20
+      ],
+      "respawn_seconds": [
+        240,
+        420
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1514,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 2662,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1514,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 1515,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 2395,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2703,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 1514,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rebelles-niv12",
+      "level": [
+        10,
+        14
+      ],
+      "respawn_seconds": [
+        180,
+        360
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1507,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 1880,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1507,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 1516,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 2397,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2663,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 1507,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ophanim-niv22",
+      "level": [
+        20,
+        24
+      ],
+      "respawn_seconds": [
+        240,
+        480
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2306,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 1508,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2306,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 1520,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 2308,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1521,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 2306,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tanken-niv16",
+      "level": [
+        14,
+        18
+      ],
+      "respawn_seconds": [
+        240,
+        420
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1758,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 1882,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1758,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 1760,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 2407,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2311,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 1758,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "black-hills-gang-niv16",
+      "level": [
+        14,
+        18
+      ],
+      "respawn_seconds": [
+        240,
+        420
+      ],
+      "groups": [
+        {
+          "weight": 3,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2657,
+              "count": [
+                2,
+                4
+              ]
+            },
+            {
+              "monster": 1512,
+              "count": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 2,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 2657,
+              "count": [
+                1,
+                2
+              ]
+            },
+            {
+              "monster": 2396,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 1767,
+              "count": [
+                1,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "style": "herd",
+          "members": [
+            {
+              "monster": 1768,
+              "count": [
+                1,
+                1
+              ]
+            },
+            {
+              "monster": 2657,
+              "count": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

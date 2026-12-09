@@ -10,6 +10,7 @@ namespace Shared.Content.Zones.Encounters;
 [JsonDerivedType(typeof(ZoneLgvRace), "lgv-race")]
 [JsonDerivedType(typeof(ZoneKisutonLgvChallenge), "kisuton-lgv-challenge")]
 [JsonDerivedType(typeof(ZoneMeldingRepulsor), "melding-repulsor")]
+[JsonDerivedType(typeof(ZoneWatchtowerCapture), "watchtower-capture")]
 public abstract record ZoneEncounter : ContentEntry
 {
     public required string Id { get; init; }

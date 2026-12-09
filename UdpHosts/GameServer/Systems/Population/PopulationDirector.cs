@@ -197,7 +197,7 @@ public sealed class PopulationDirector
 
         state.Respawns.RemoveAll(at => at <= now);
 
-        while (state.IsActive && state.Groups.Count + state.Respawns.Count < region.Population)
+        while (state.IsActive && !state.Suspended && state.Groups.Count + state.Respawns.Count < region.Population)
         {
             state.Groups.Add(SpawnGroup(state));
         }
@@ -236,6 +236,7 @@ public sealed class PopulationDirector
                 // A behavior that wanders on its own keeps this center, the AI only sets one when there's none yet
                 var home = rules.SharesHome ? spot : position;
                 _shard.AI.Wander(npc, home, rules.Spread);
+                _shard.AI.SetHome(npc, home);
                 spawned.Add(npc, home);
             }
         }

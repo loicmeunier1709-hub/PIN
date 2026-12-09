@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using AeroMessages.Common;
 using AeroMessages.GSS;
@@ -23,12 +24,15 @@ public sealed class ThumperEntity : BaseAptitudeEntity, IAptitudeTarget
         AeroEntityId = new EntityId() { Backing = EntityId, ControllerId = Controller.ResourceNode };
         NodeType = nodeType;
         BeaconType = commandDef.ResourceNodeBeaconId;
+        Tier = commandDef.Tier;
         Scoping = new ScopingComponent() { Global = true };
         Position = position;
         LandedAbility = commandDef.LandedAbility;
         CompletedAbility = commandDef.CompletedAbility;
         CalldownTimeMs = commandDef.CalldownTimeMs;
         MaxHealth = (uint)commandDef.Health;
+        CurrentHealth = MaxHealth;
+        DeathAbility = commandDef.DeathAbility;
         Interaction = new InteractionComponent()
         {
             Type = InteractionType.GenericHold,
@@ -45,6 +49,9 @@ public sealed class ThumperEntity : BaseAptitudeEntity, IAptitudeTarget
     public uint NodeType { get; set; }
     public uint BeaconType { get; set; }
     public float Progress { get; set; }
+
+    /// <summary>The beacon's tier from its calldown command, 0 to 4, bigger thumpers draw bigger waves and dig more.</summary>
+    public byte Tier { get; }
     public ThumpingCharacterInfoStruct ThumpingCharacterInfo { get; set; }
     public StateInfoStruct StateInfo { get; set; }
     public ScopeBubbleInfoData ScopeBubble { get; set; } = new ScopeBubbleInfoData()
@@ -58,6 +65,20 @@ public sealed class ThumperEntity : BaseAptitudeEntity, IAptitudeTarget
     public uint CompletedAbility { get; set; }
     public uint CalldownTimeMs { get; set; }
     public uint MaxHealth { get; set; }
+
+    public uint CurrentHealth { get; private set; }
+
+    /// <summary>The ability its calldown command plays when it's destroyed, 0 for none.</summary>
+    public uint DeathAbility { get; }
+
+    public bool IsDestroyed => MaxHealth > 0 && CurrentHealth == 0;
+
+    /// <summary>Takes damage and shows it on the thumper's health bar.</summary>
+    public void TakeDamage(uint amount)
+    {
+        CurrentHealth = amount >= CurrentHealth ? 0 : CurrentHealth - amount;
+        ResourceNode_ObserverView.CurrentHealthPctProp = MaxHealth > 0 ? (byte)Math.Ceiling(CurrentHealth * 100.0 / MaxHealth) : (byte)0;
+    }
 
     public ushort StatusEffectsChangeTime_0 { get; set; }
     public ushort StatusEffectsChangeTime_1 { get; set; }

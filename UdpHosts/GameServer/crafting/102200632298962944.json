@@ -1,0 +1,27 @@
+{
+  "Jobs": [
+    {
+      "Bench": 0,
+      "Kind": "research",
+      "Label": "Recherche : D\u00F4me de soins (\u002B2 plans)",
+      "ResearchId": 94377,
+      "StartedAtMs": 1796775224524,
+      "EndsAtMs": 1796776435524,
+      "Outputs": []
+    },
+    {
+      "Bench": 1,
+      "Kind": "research",
+      "Label": "Recherche : Temp\u00EAte \u00E9lectrique (\u002B2 plans)",
+      "ResearchId": 94512,
+      "StartedAtMs": 1796775228892,
+      "EndsAtMs": 1796776439892,
+      "Outputs": []
+    }
+  ],
+  "Researched": [
+    117044,
+    117400,
+    117338
+  ]
+}
