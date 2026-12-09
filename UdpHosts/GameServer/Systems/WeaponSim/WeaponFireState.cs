@@ -29,6 +29,8 @@ public enum WeaponFireEventType
     CancelReload = 7,
     FireAimSample = 8,
     FireInputIgnored = 9,
+    AcquireTarget = 10,
+    LoseTarget = 11,
 }
 
 /// <summary>
@@ -46,6 +48,8 @@ public struct WeaponFireEvent
     // FireAimSample only
     public Vector3 Aim;
     public Vector3? Velocity;
+
+    public ulong TargetId;
 }
 
 /// <summary>
@@ -58,12 +62,27 @@ public struct FireAimSample
     public Vector3? Velocity;
 }
 
+public struct QueuedRound
+{
+    public uint Time;
+    public int Ammo;
+    public byte Bullets;
+    public byte Index;
+    public byte Count;
+    public byte Mode;
+    public ulong TargetId;
+}
+
 /// <summary>
 ///     Firing/reload mechanics of the active fire mode.
 /// </summary>
 public class WeaponFireState
 {
     public readonly List<FireAimSample> AimSamples = [];
+
+    public readonly List<QueuedRound> QueuedRounds = [];
+
+    public readonly List<ulong> Targets = [];
 
     public WeaponFireStateEnum State = WeaponFireStateEnum.Idle;
 
@@ -73,11 +92,10 @@ public class WeaponFireState
     // -1 = unlimited (full auto while held), 0 = none, >0 = shots left in this press (semi/burst)
     public int ShotsRemainingInBurst;
 
-    // Total rounds in the current press, for spread heat bookkeeping
-    public uint TotalRoundsInPress;
-
     // 0-based index of the next shot within the current press (PRNG round index for burst modes)
     public uint ShotIndexInPress;
+
+    public bool BurstAbilityOnFirstShot;
 
     public uint ReloadCompleteTime;
 
@@ -85,19 +103,35 @@ public class WeaponFireState
 
     public bool TriggerHeld;
 
+    public bool ChargeRelease;
+
+    public bool ChargeWaitsForRelease;
+
+    public uint ChargeStartTime;
+
     // Client time of the FireBurst that set TriggerHeld; used to (re)start firing with client timing.
     public uint TriggerHeldTime;
 
-    public void Reset()
+    public void Reset(bool keepRounds = false)
     {
         State = WeaponFireStateEnum.Idle;
         FireStartTime = 0;
         NextShotTime = 0;
         ShotsRemainingInBurst = 0;
-        TotalRoundsInPress = 0;
+        BurstAbilityOnFirstShot = false;
         ReloadCompleteTime = 0;
         TriggerHeld = false;
         TriggerHeldTime = 0;
+        ChargeRelease = false;
+        ChargeWaitsForRelease = false;
+        ChargeStartTime = 0;
+        Targets.Clear();
+        if (keepRounds)
+        {
+            return;
+        }
+
         AimSamples.Clear();
+        QueuedRounds.Clear();
     }
 }

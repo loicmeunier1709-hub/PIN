@@ -43,6 +43,7 @@ public partial class PhysicsEngine
     private const float _queryMinDistance = 1e-3f;
     private const float _sweepNudgeDistance = 1e-3f;
     private const float _ragdollCritDepth = 0.8f;
+    private const float _catchAllMarkerMargin = 0.05f;
     private const float _sweepMinimumProgression = 1e-3f;
     private const float _sweepConvergenceThreshold = 1e-4f;
     private const int _sweepMaximumIterations = 8;
@@ -63,6 +64,7 @@ public partial class PhysicsEngine
     private readonly HashSet<ulong> _npcEntityIds = [];
     private readonly HashSet<ulong> _hitboxlessEntityIds = [];
     private readonly HashSet<ulong> _unhittableStateEntityIds = [];
+    private readonly Dictionary<ulong, uint> _unhittableSince = [];
     private readonly Dictionary<ulong, NpcMotorState> _npcMotors = [];
     private readonly Dictionary<ulong, float> _npcHover = [];
     private readonly PhysicsEngineSettings _settings;
@@ -215,24 +217,27 @@ public partial class PhysicsEngine
         }
     }
 
-    public void SetHittableState(ulong entityId, bool hittable)
+    public void SetHittableState(ulong entityId, bool hittable, uint time)
     {
         if (hittable)
         {
             _unhittableStateEntityIds.Remove(entityId);
+            _unhittableSince.Remove(entityId);
         }
-        else
+        else if (_unhittableStateEntityIds.Add(entityId))
         {
-            _unhittableStateEntityIds.Add(entityId);
+            _unhittableSince[entityId] = time;
         }
     }
 
-    public bool IsUnhittableBody(BodyHandle body)
+    public bool IsUnhittableBody(BodyHandle body, uint shotTime = 0)
     {
-        return HasUnhittableBodies
-            && body.Value >= 0
-            && _bodyToEntityId.TryGetValue(body, out var entityId)
-            && (_hitboxlessEntityIds.Contains(entityId) || _unhittableStateEntityIds.Contains(entityId));
+        if (!HasUnhittableBodies || body.Value < 0 || !_bodyToEntityId.TryGetValue(body, out var entityId))
+        {
+            return false;
+        }
+
+        return _hitboxlessEntityIds.Contains(entityId) || (_unhittableStateEntityIds.Contains(entityId) && !BecameUnhittableAfter(entityId, shotTime));
     }
 
     public bool IsNpcBody(BodyHandle body)
@@ -637,7 +642,7 @@ public partial class PhysicsEngine
         _pendingPhysicsCommands.Enqueue(new PhysicsCommand(PhysicsOp.Remove, entity));
     }
 
-    public bool TryReportedPoseHit(Vector3 from, Vector3 to, ulong ignoreEntityId, uint time, uint reportedMaterial, float castRadius, float maxT, out SegmentRaycastHit hit)
+    public bool TryReportedPoseHit(Vector3 from, Vector3 to, ulong ignoreEntityId, uint time, uint reportedMaterial, float castRadius, float maxT, out SegmentRaycastHit hit, uint shotTime = 0, List<ulong>? exclude = null)
     {
         AssertSimulationThread();
         hit = default;
@@ -652,7 +657,7 @@ public partial class PhysicsEngine
         var bestT = MathF.Min(maxT, length);
         foreach (var (entityId, handle) in _entityIdToBody)
         {
-            if (entityId == ignoreEntityId || !_movement.TryGetCharacter(entityId, out var character) || !character.IsHittable || character.Collision == null)
+            if (entityId == ignoreEntityId || (exclude != null && exclude.Contains(entityId)) || !_movement.TryGetCharacter(entityId, out var character) || !(character.IsHittable || BecameUnhittableAfter(entityId, shotTime)) || character.Collision == null)
             {
                 continue;
             }
@@ -690,6 +695,8 @@ public partial class PhysicsEngine
                 Collidable = collidable,
                 HasTestedBodyPose = true,
                 TestedBodyPose = new RigidPose(position, ToBodyOrientation(orientation)),
+                RayOrigin = from,
+                RayDirection = direction,
             };
         }
 
@@ -701,7 +708,7 @@ public partial class PhysicsEngine
         return hit.Hit;
     }
 
-    public SegmentRaycastHit SegmentRayCastAt(Vector3 from, Vector3 to, ulong ignoreEntityId, uint time, ulong ignoreSecondEntityId = 0)
+    public SegmentRaycastHit SegmentRayCastAt(Vector3 from, Vector3 to, ulong ignoreEntityId, uint time, ulong ignoreSecondEntityId = 0, uint shotTime = 0, IReadOnlyCollection<ulong>? passThrough = null)
     {
         AssertSimulationThread();
 
@@ -738,7 +745,7 @@ public partial class PhysicsEngine
 
         try
         {
-            var hit = SegmentRayCast(from, to, ignoreEntityId, false, ignoreSecondEntityId);
+            var hit = SegmentRayCast(from, to, ignoreEntityId, false, ignoreSecondEntityId, shotTime, passThrough);
             if (hit.Hit && hit.Collidable.Mobility != CollidableMobility.Static)
             {
                 hit.TestedBodyPose = Simulation.Bodies[hit.Collidable.BodyHandle].Pose;
@@ -758,7 +765,7 @@ public partial class PhysicsEngine
         }
     }
 
-    public SegmentRaycastHit SegmentRayCast(Vector3 from, Vector3 to, ulong ignoreEntityId, bool ignoreNpcs = false, ulong ignoreSecondEntityId = 0)
+    public SegmentRaycastHit SegmentRayCast(Vector3 from, Vector3 to, ulong ignoreEntityId, bool ignoreNpcs = false, ulong ignoreSecondEntityId = 0, uint shotTime = 0, IReadOnlyCollection<ulong>? passThrough = null)
     {
         AssertSimulationThread();
 
@@ -779,6 +786,8 @@ public partial class PhysicsEngine
         hitHandler.SecondBody = _entityIdToBody.GetValueOrDefault(ignoreSecondEntityId);
         hitHandler.IgnoreNpcs = ignoreNpcs;
         hitHandler.SkipUnhittable = HasUnhittableBodies;
+        hitHandler.ShotTime = shotTime;
+        hitHandler.AvoidBodies = BodiesOf(passThrough);
         hitHandler.Engine = ignoreNpcs || hitHandler.SkipUnhittable ? this : null;
 
         Simulation.RayCast(from, direction, distance, BufferPool, ref hitHandler);
@@ -789,6 +798,8 @@ public partial class PhysicsEngine
             hitResult.T = hitHandler.T;
             hitResult.HitPosition = from + (direction * hitHandler.T);
             hitResult.Normal = hitHandler.Normal;
+            hitResult.RayOrigin = from;
+            hitResult.RayDirection = direction;
             hitResult.ChildIndex = hitHandler.ChildIndex;
             hitResult.Collidable = hitHandler.HitCollidable;
 
@@ -1374,9 +1385,58 @@ public partial class PhysicsEngine
         _npcEntityIds.Remove(entity.EntityId);
         _hitboxlessEntityIds.Remove(entity.EntityId);
         _unhittableStateEntityIds.Remove(entity.EntityId);
+        _unhittableSince.Remove(entity.EntityId);
         _npcHover.Remove(entity.EntityId);
         _npcMotors.Remove(entity.EntityId);
         Simulation.Bodies.Remove(bodyHandle);
+    }
+
+    private bool BecameUnhittableAfter(ulong entityId, uint shotTime)
+    {
+        return shotTime != 0 && _unhittableSince.TryGetValue(entityId, out var since) && unchecked((int)(since - shotTime)) > 0;
+    }
+
+    private HashSet<BodyHandle>? BodiesOf(IReadOnlyCollection<ulong>? entityIds)
+    {
+        if (entityIds == null || entityIds.Count == 0)
+        {
+            return null;
+        }
+
+        var bodies = new HashSet<BodyHandle>();
+        foreach (var entityId in entityIds)
+        {
+            if (_entityIdToBody.TryGetValue(entityId, out var body))
+            {
+                bodies.Add(body);
+            }
+        }
+
+        return bodies;
+    }
+
+    private (Vector3 Position, Vector3 Normal) CatchAllEntry(SegmentRaycastHit hit, Vector3 posePosition)
+    {
+        if (hit.RayDirection == Vector3.Zero || !_movement.TryGetCharacter(hit.HitEntityId, out var character) || character.Collision == null || CatchAllCylinder(character) is not { } cylinder)
+        {
+            return (hit.HitPosition, hit.Normal);
+        }
+
+        var scale = character.Collision.Scale > 0f ? character.Collision.Scale : 1f;
+        var center = posePosition + (cylinder.Origin * scale);
+        var radius = (cylinder.Radius * scale) + _catchAllMarkerMargin;
+        var halfHeight = (cylinder.HalfHeight * scale) + _catchAllMarkerMargin;
+        if (!RayVerticalCylinder(hit.RayOrigin, hit.RayDirection, center, radius, halfHeight, out var t) || t <= 0f)
+        {
+            return (hit.HitPosition, hit.Normal);
+        }
+
+        var position = hit.RayOrigin + (hit.RayDirection * t);
+        var local = position - center;
+        var normal = MathF.Abs(local.Z) >= halfHeight - 0.001f
+            ? new Vector3(0f, 0f, MathF.Sign(local.Z))
+            : Vector3.Normalize(new Vector3(local.X, local.Y, 0f));
+        return (position, normal);
     }
 
     private (Vector3 Origin, float Radius, float HalfHeight)? CatchAllCylinder(CharacterEntity character)
@@ -1556,7 +1616,11 @@ public partial class PhysicsEngine
         }
 
         var testedPose = hit.HasTestedBodyPose ? hit.TestedBodyPose : Simulation.Bodies[collidable.BodyHandle].Pose;
-        DebugProjectileHitCallbacks?.SendDebugProjectilePoseHit(source, trace, hitPosition, hitEntityId, testedPose.Position, Quaternion.Inverse(testedPose.Orientation));
+        if (DebugProjectileHitCallbacks is { } debugCallbacks)
+        {
+            var (markerPosition, markerNormal) = CatchAllEntry(hit, testedPose.Position);
+            debugCallbacks.SendDebugProjectilePoseHit(source, trace, markerPosition, markerNormal, hitEntityId, testedPose.Position, Quaternion.Inverse(testedPose.Orientation));
+        }
 
         if (hitEntityId == 0)
         {
@@ -1720,6 +1784,8 @@ public partial class PhysicsEngine
         public BodyHandle SecondBody;
         public bool IgnoreNpcs;
         public bool SkipUnhittable;
+        public uint ShotTime;
+        public HashSet<BodyHandle>? AvoidBodies;
         public PhysicsEngine? Engine;
         public Vector3 Normal;
         public int ChildIndex;
@@ -1740,12 +1806,17 @@ public partial class PhysicsEngine
                     return false;
                 }
 
+                if (AvoidBodies != null && AvoidBodies.Contains(bodyHandle))
+                {
+                    return false;
+                }
+
                 if (IgnoreNpcs && Engine is { } engine && engine.IsNpcBody(bodyHandle))
                 {
                     return false;
                 }
 
-                if (SkipUnhittable && Engine is { } hitboxEngine && hitboxEngine.IsUnhittableBody(bodyHandle))
+                if (SkipUnhittable && Engine is { } hitboxEngine && hitboxEngine.IsUnhittableBody(bodyHandle, ShotTime))
                 {
                     return false;
                 }
@@ -1770,12 +1841,17 @@ public partial class PhysicsEngine
                     return false;
                 }
 
+                if (AvoidBodies != null && AvoidBodies.Contains(bodyHandle))
+                {
+                    return false;
+                }
+
                 if (IgnoreNpcs && Engine is { } engine && engine.IsNpcBody(bodyHandle))
                 {
                     return false;
                 }
 
-                if (SkipUnhittable && Engine is { } hitboxEngine && hitboxEngine.IsUnhittableBody(bodyHandle))
+                if (SkipUnhittable && Engine is { } hitboxEngine && hitboxEngine.IsUnhittableBody(bodyHandle, ShotTime))
                 {
                     return false;
                 }

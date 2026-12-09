@@ -96,13 +96,31 @@ public static class Character_CombatController
         }
     }
 
+    [MessageID(GssCharacterCommand.AcquireWeaponTarget)]
+    public static void AcquireWeaponTarget(NetworkClient client, IShard shard, IPlayer player, ulong entityId, GamePacket packet)
+    {
+        var query = packet.Unpack<AcquireWeaponTarget>();
+        _logger.Debug("[AcquireWeaponTarget] server={ServerTime} command={QueryTime} target={Target:X16}", shard.CurrentTime, query.Time, query.TargetId);
+        var character = player.CharacterEntity;
+        character.Shard.WeaponSim.OnAcquireWeaponTarget(character, query.Time, query.TargetId & 0xffffffffffffff00);
+    }
+
+    [MessageID(GssCharacterCommand.LoseWeaponTarget)]
+    public static void LoseWeaponTarget(NetworkClient client, IShard shard, IPlayer player, ulong entityId, GamePacket packet)
+    {
+        var query = packet.Unpack<LoseWeaponTarget>();
+        _logger.Debug("[LoseWeaponTarget] server={ServerTime} command={QueryTime} target={Target:X16}", shard.CurrentTime, query.Time, query.TargetId);
+        var character = player.CharacterEntity;
+        character.Shard.WeaponSim.OnLoseWeaponTarget(character, query.Time, query.TargetId & 0xffffffffffffff00);
+    }
+
     [MessageID(GssCharacterCommand.ReportProjectileHit)]
     public static void ReportProjectileHit(NetworkClient client, IShard shard, IPlayer player, ulong entityId, GamePacket packet)
     {
         var report = packet.Unpack<ReportProjectileHit>();
         if (player.CharacterEntity is { } character)
         {
-            shard.ProjectileSim.OnReportedHit(character.EntityId, report.TraceRef, report.ShortTime, report.PhysicsMaterialId);
+            shard.ProjectileSim.OnReportedHit(character.EntityId, report.TraceRef, report.ShortTime, report.PhysicsMaterialId, report.StepCount * 50f * report.SegmentFraction);
         }
     }
 
@@ -147,6 +165,7 @@ public static class Character_CombatController
         int diffTime = (int)(query.Time - serverTime);
         _logger.Debug("[UseScope] server={ServerTime} command={QueryTime} diff={DiffTime} inscope={InScope}", serverTime, query.Time, diffTime, query.InScope);
         var character = player.CharacterEntity;
+        bool activeSwitched = false;
 
         // A scope out can arrive after the swap that caused it, so it applies to both slots
         for (byte slot = 1; slot <= 2; slot++)
@@ -158,13 +177,14 @@ public static class Character_CombatController
                     Mode = (byte)query.InScope,
                     Time = query.Time,
                 });
+                activeSwitched |= slot == character.WeaponIndex.Index;
             }
         }
 
         character.Shard.WeaponSim.EnqueueFireEvent(character, new WeaponFireEvent
         {
             Time = query.Time,
-            Type = WeaponFireEventType.UseScope,
+            Type = activeSwitched || ScopeSelectsAlt(character, character.WeaponIndex.Index) ? WeaponFireEventType.SelectFireMode : WeaponFireEventType.UseScope,
             Value = (byte)query.InScope
         });
     }
