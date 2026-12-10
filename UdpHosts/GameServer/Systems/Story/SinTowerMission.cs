@@ -91,6 +91,29 @@ public sealed class SinTowerMission : BaseEncounter, IInteractionHandler
     {
     }
 
+    /// <summary>The game's map marker of the step the player is at: the mission's name, the objective under it</summary>
+    public IEnumerable<AeroMessages.GSS.Character.Controller.PersonalMapMarkerData> NativeMarkersFor(INetworkPlayer player)
+    {
+        if (player.CharacterEntity == null || !_runs.TryGetValue(player.CharacterEntity.EntityId, out var run))
+        {
+            yield break;
+        }
+
+        var encounter = run.Arc?.EntityId ?? EntityId;
+        switch (run.Step)
+        {
+            case Step.HeadToTower:
+                yield return NativeMapMarkers.Make(NativeMapMarkers.CoreMission, NameSinUplink, TextHeadToTower, _tower?.Position ?? TowerSpot, encounter, 1);
+                break;
+            case Step.Interface:
+                yield return NativeMapMarkers.Make(NativeMapMarkers.CoreMission, NameSinUplink, TextInterface, _tower?.Position ?? TowerSpot, encounter, 1);
+                break;
+            case Step.ClaimLgv:
+                yield return NativeMapMarkers.Make(NativeMapMarkers.CoreMission, NameFirstVehicle, TextClaimLgv, CrossSpot, encounter, 2);
+                break;
+        }
+    }
+
     /// <summary>Points for Otto's map markers: where the player has to go now</summary>
     public IEnumerable<(string Label, Vector3 At)> MarkersFor(INetworkPlayer player)
     {

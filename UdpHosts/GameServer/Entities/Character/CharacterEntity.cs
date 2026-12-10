@@ -2185,9 +2185,51 @@ public sealed partial class CharacterEntity : BaseAptitudeEntity, IAptitudeTarge
 
             if (_mapMarkers[i].EncounterId.Backing == encounterId)
             {
+                _mapMarkers[i] = null;
                 SetMapMarker(i, null);
             }
         }
+    }
+
+    /// <summary>
+    ///     Replace every map marker the owner placed on this character's map with the given ones (an empty list removes
+    ///     them). The other markers (a race's, ...) keep their slots.
+    /// </summary>
+    public void SetOwnedMapMarkers(string owner, IReadOnlyList<PersonalMapMarkerData> markers)
+    {
+        for (byte i = 0; i < MaxMapMarkerCount; i++)
+        {
+            if (_mapMarkers[i]?.Owner == owner)
+            {
+                _mapMarkers[i] = null;
+                SetMapMarker(i, null);
+            }
+        }
+
+        byte slot = 0;
+        foreach (var marker in markers)
+        {
+            while (slot < MaxMapMarkerCount && _mapMarkers[slot] != null)
+            {
+                slot++;
+            }
+
+            if (slot >= MaxMapMarkerCount)
+            {
+                Logger.Warning("SetOwnedMapMarkers: no free map marker slot left for {Owner}", owner);
+                break;
+            }
+
+            _mapMarkers[slot] = new MapMarkerState
+            {
+                EncounterId = marker.EncounterId,
+                EncounterMarkerId = marker.EncounterMarkerId,
+                Owner = owner,
+            };
+            SetMapMarker(slot, marker);
+        }
+
+        Shard.EntityMan.FlushChanges(this);
     }
 
     public void SetCombatFlags(CombatFlagsData value)

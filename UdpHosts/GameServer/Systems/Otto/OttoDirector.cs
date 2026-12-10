@@ -96,6 +96,17 @@ public sealed class OttoDirector
     private const byte MissionRewardScreen = 2;         // dbcharacter::RewardScreenType "Mission"
     private const ulong BannerDelayMs = 1500;           // the client drops a banner that comes with a frame change
 
+    // The game's map markers (see NativeMapMarkers): their titles, and how many at most
+    private const string NativeOwner = "otto";
+    private const uint TextWaypoint = 10325;            // "Waypoint"
+    private const uint TextAccordEngineer = 95572;      // "Accord Engineer"
+    private const uint TextCrystiteCore = 183689;       // "Crystite Core"
+    private const uint TextAccordDatapad = 161223;      // "Accord Datapad"
+    private const uint TextBoxOfSupplies = 906133;      // "Box of Supplies"
+    private const uint TextArcportingPylon = 150201;    // "Arcporting Pylon"
+    private const int _maxNativeMarkers = 12;           // posted missions shown at once
+    private const int _maxItemMarkers = 6;              // things to pick up shown at once
+
     // Accord engineers, for "Defend the Accord Engineer"
     private static readonly uint[] _engineers = [288, 316, 319, 1481];
 
@@ -116,6 +127,8 @@ public sealed class OttoDirector
     private readonly Random _random = new();
     private readonly Dictionary<ulong, ulong> _nextOfferAt = new();     // character id -> time
     private readonly Dictionary<ulong, string> _markersSent = new();    // character id -> markers last sent
+    private readonly Dictionary<ulong, string> _nativeSent = new();     // character id -> the game's markers last placed
+    private const ulong _guideMarkerId = 0x4F54544F;                   // the assistant's waypoints belong to this id
     private readonly List<OttoEvent> _events = [];
     private readonly Dictionary<ulong, ulong> _lastBusy = new();           // character id -> last time in combat or a mission
     private readonly Dictionary<ulong, (string Label, Vector3 At, ulong Until)> _guides = new();   // the assistant's waypoints
@@ -172,6 +185,7 @@ public sealed class OttoDirector
         {
             _nextOfferAt.Remove(gone);
             _markersSent.Remove(gone);
+            _nativeSent.Remove(gone);
         }
     }
 
@@ -313,7 +327,7 @@ public sealed class OttoDirector
             return null;
         }
 
-        var evt = new OttoEvent(kind, at, now) { OfferedTo = me.EntityId };
+        var evt = new OttoEvent(kind, at, now) { OfferedTo = me.EntityId, MarkerId = _shard.GetNextGuid((byte)Controller.Encounter) };
         _events.Add(evt);
         Count(me.EntityId, kind, Offered);
         foreach (var other in PlayersNear(at, _offerVisibleRange))
@@ -606,16 +620,7 @@ public sealed class OttoDirector
         }
 
         var guid = _shard.GetNextGuid((byte)Controller.Encounter);
-        var activity = evt.Kind switch
-        {
-            OttoEventKind.Rescue => TextProtectEngineer,
-            OttoEventKind.Defense => TextDefendZone,
-            OttoEventKind.Recovery => TextRetrieveCrystals,
-            OttoEventKind.DataPad => TextRetrieveDatapads,
-            OttoEventKind.Payload => TextRetrieveShipment,
-            OttoEventKind.Manhunt => TextEliminateTarget,
-            _ => TextAmbush,
-        };
+        var activity = ObjectiveText(evt.Kind);
         evt.Arc = new OttoArc(_shard, guid, evt.Players, activity, (evt.Ally ?? evt.Chief) is { } shown ? new CharacterEntityHealth(shown.AeroEntityId) : null);
         _shard.EncounterMan.Add(guid, evt.Arc);
 
@@ -1120,7 +1125,94 @@ public sealed class OttoDirector
         return $"{label} : {Direction(me.Position, at)}, à {Vector3.Distance(me.Position, at):0} m. Un point est posé sur ta carte.";
     }
 
+    // The objective of a kind of mission, as the game words it
+    private static uint ObjectiveText(OttoEventKind kind) => kind switch
+    {
+        OttoEventKind.Rescue => TextProtectEngineer,
+        OttoEventKind.Defense => TextDefendZone,
+        OttoEventKind.Recovery => TextRetrieveCrystals,
+        OttoEventKind.DataPad => TextRetrieveDatapads,
+        OttoEventKind.Payload => TextRetrieveShipment,
+        OttoEventKind.Manhunt => TextEliminateTarget,
+        _ => TextAmbush,
+    };
+
     // ---- Map markers --------------------------------------------------------------------------------------------------
+
+    // The game's own map markers (no client mod): the posted ARES missions around the player, the objectives of the one
+    // they take part in, the story step and the assistant's waypoint. Sent again when they changed.
+    private void SendNativeMarkers(INetworkPlayer player)
+    {
+        var me = player.CharacterEntity;
+        var markers = new List<AeroMessages.GSS.Character.Controller.PersonalMapMarkerData>();
+        if (_shard.Story != null)
+        {
+            markers.AddRange(_shard.Story.NativeMarkersFor(player));
+        }
+
+        if (_guides.TryGetValue(me.EntityId, out var guide))
+        {
+            markers.Add(NativeMapMarkers.Make(NativeMapMarkers.Waypoint, TextWaypoint, 0, guide.At, _guideMarkerId, me.EntityId));
+        }
+
+        foreach (var evt in _events)
+        {
+            if (evt.State == OttoEventState.Posted)
+            {
+                if (Vector3.Distance(evt.Center, me.Position) <= _offerVisibleRange && markers.Count < _maxNativeMarkers)
+                {
+                    markers.Add(NativeMapMarkers.Make(NativeMapMarkers.AresMission, TextAresMission, ObjectiveText(evt.Kind), evt.Center, evt.MarkerId, evt.MarkerId));
+                }
+
+                continue;
+            }
+
+            if (!evt.Players.Contains(player))
+            {
+                continue;
+            }
+
+            var arc = evt.Arc?.EntityId ?? evt.MarkerId;
+            var objective = ObjectiveText(evt.Kind);
+            switch (evt.Kind)
+            {
+                case OttoEventKind.Ambush:
+                    markers.AddRange(evt.Hostiles.Take(1).Select(h => NativeMapMarkers.Make(NativeMapMarkers.Eliminate, objective, 0, h.Position, arc, h.EntityId)));
+                    break;
+                case OttoEventKind.Rescue when evt.Ally != null:
+                    markers.Add(NativeMapMarkers.Make(NativeMapMarkers.Defend, TextAccordEngineer, objective, evt.Ally.Position, arc, evt.Ally.EntityId));
+                    break;
+                case OttoEventKind.Defense:
+                    markers.Add(NativeMapMarkers.Make(NativeMapMarkers.Defend, objective, 0, evt.Center, arc, evt.MarkerId));
+                    break;
+                case OttoEventKind.Recovery:
+                    markers.AddRange(evt.Cores.Take(_maxItemMarkers).Select(c => NativeMapMarkers.Make(NativeMapMarkers.SupplyCache, TextCrystiteCore, objective, c.Position, arc, c.EntityId)));
+                    break;
+                case OttoEventKind.DataPad or OttoEventKind.Payload:
+                    var item = evt.Kind == OttoEventKind.DataPad ? TextAccordDatapad : TextBoxOfSupplies;
+                    markers.AddRange(evt.Cores.Where(c => c.Carrier == null).Take(_maxItemMarkers).Select(c => NativeMapMarkers.Make(NativeMapMarkers.SupplyCache, item, objective, c.Position, arc, c.EntityId)));
+                    if (evt.Pylon != null)
+                    {
+                        markers.Add(NativeMapMarkers.Make(NativeMapMarkers.Reach, TextArcportingPylon, objective, evt.Pylon.Position, arc, evt.Pylon.EntityId));
+                    }
+
+                    break;
+                case OttoEventKind.Manhunt when evt.Chief != null:
+                    markers.Add(NativeMapMarkers.Make(NativeMapMarkers.BountyTarget, objective, 0, evt.Chief.Position, arc, evt.Chief.EntityId));
+                    break;
+            }
+        }
+
+        var key = string.Join(";", markers.Select(m => $"{m.MarkerType}|{m.TitleId}|{m.DescriptionId}|{m.EncounterId.Backing}|{m.EncounterMarkerId.Backing}|{MathF.Round(m.Position.X / 5f)}|{MathF.Round(m.Position.Y / 5f)}"));
+        if (_nativeSent.TryGetValue(me.EntityId, out var sent) ? sent == key : markers.Count == 0)
+        {
+            return;
+        }
+
+        _nativeSent[me.EntityId] = key;
+        me.SetOwnedMapMarkers(NativeOwner, markers);
+    }
+
 
     // Each player's points on the map (the client component that shows Crash Down's markers): the posted missions around
     // them and the details of the one they take part in, sent when they changed
@@ -1128,6 +1220,7 @@ public sealed class OttoDirector
     {
         foreach (var player in Players())
         {
+            SendNativeMarkers(player);
             var me = player.CharacterEntity;
             var markers = new List<(string Label, Vector3 At)>();
             if (_shard.Story != null)
@@ -1282,6 +1375,9 @@ public sealed class OttoEvent(OttoEventKind kind, Vector3 center, ulong postedAt
 
     /// <summary>The player it was posted for</summary>
     public ulong OfferedTo { get; init; }
+
+    /// <summary>Its markers on the map belong to this id while it waits (then to its mission frame)</summary>
+    public ulong MarkerId { get; init; }
 
     /// <summary>Somebody started it at least once</summary>
     public bool EverJoined { get; set; }
