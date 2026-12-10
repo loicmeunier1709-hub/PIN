@@ -6,6 +6,7 @@ using System.Numerics;
 using System.Threading;
 using GameServer.Entities.Character;
 using GameServer.Enums;
+using GameServer.Systems.Crafting;
 using Serilog;
 
 namespace GameServer.Systems.Otto;
@@ -37,6 +38,15 @@ public sealed class OttoDirector
 
     // Accord soldiers for the ally in distress
     private static readonly uint[] _allies = [1436, 1462, 1463, 290, 288];
+
+    // Towns and outposts (where the Supply Officers stand): no event starts this close, and no creature appears there
+    private const float _townRadius = 180f;
+    private static readonly Dictionary<uint, Vector2[]> _towns = new()
+    {
+        [448] = [new(-369, -455), new(-327, 726), new(-1737, 1331), new(-1522, 424), new(-1140, -69), new(-1087, -910), new(-303, -850), new(689, -1499), new(160, -1865), new(-919, -1604), new(160, 250)],
+        [1030] = [new(463, -1000), new(710, 408), new(-166, 1227), new(-915, 1046), new(-1404, 15), new(-466, -278)],
+        [162] = [new(764, -269), new(1279, 477), new(531, 669), new(7, 799), new(-1112, 282), new(-1155, 284)],
+    };
 
     // When no spawn region is near: Aranhas, spitters and workers
     private static readonly uint[] _fallbackMonsters = [2342, 2343, 2345];
@@ -92,7 +102,7 @@ public sealed class OttoDirector
                 continue;
             }
 
-            if (!character.IsAlive || character.IsAttached || _events.Any(e => Vector3.Distance(e.Center, character.Position) < _busyRange)
+            if (!character.IsAlive || character.IsAttached || InTown(character.Position, _townRadius) || _events.Any(e => Vector3.Distance(e.Center, character.Position) < _busyRange)
                 || _random.NextDouble() > _startChance)
             {
                 _nextEventAt[character.EntityId] = currentTime + _retryMs;
@@ -116,7 +126,7 @@ public sealed class OttoDirector
     {
         var now = _shard.CurrentTimeLong;
         var started = kind is "allie" or "allié" or "rescue" or "secours" ? StartRescue(player, now) : StartAmbush(player, now);
-        return started ? "Otto lance un événement près de toi." : "Otto n'a pas trouvé de place pour un événement ici (pas de sol praticable autour).";
+        return started ? "Otto lance un événement près de toi." : "Otto n'a pas trouvé de place pour un événement ici : tu es en ville, ou il n'y a pas de sol praticable autour.";
     }
 
     public void StopAll()
@@ -125,6 +135,23 @@ public sealed class OttoDirector
         {
             End(evt, false, null);
         }
+    }
+
+    private bool InTown(Vector3 position, float radius)
+        => _towns.TryGetValue(_shard.ZoneId, out var towns) && towns.Any(t => Vector2.Distance(t, new Vector2(position.X, position.Y)) < radius);
+
+    // A spot for an event creature, never inside a town
+    private Vector3? Spot(Vector3 center, float min, float max, float angle, float radius)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            if (OttoPlacement.SpotAround(_shard, _random, center, min, max, angle + (attempt * 2.1f), radius) is { } spot && !InTown(spot, _townRadius - 30f))
+            {
+                return spot;
+            }
+        }
+
+        return null;
     }
 
     private IEnumerable<INetworkPlayer> Players() => _shard.Clients.Values.Where(p => p.CanReceiveGSS && p.CharacterEntity != null);
@@ -142,7 +169,7 @@ public sealed class OttoDirector
         for (var i = 0; i < count; i++)
         {
             var monster = monsters[_random.Next(monsters.Length)];
-            if (OttoPlacement.SpotAround(_shard, _random, me.Position, 35f, 50f, side, BodySize.ForMonster(monster).Radius) is not { } spot)
+            if (Spot(me.Position, 35f, 50f, side, BodySize.ForMonster(monster).Radius) is not { } spot)
             {
                 continue;
             }
@@ -178,7 +205,7 @@ public sealed class OttoDirector
         var (monsters, level) = AreaMonsters(me);
         var allyMonster = _allies[_random.Next(_allies.Length)];
         var side = (float)(_random.NextDouble() * MathF.Tau);
-        if (OttoPlacement.SpotAround(_shard, _random, me.Position, 50f, 80f, side, BodySize.ForMonster(allyMonster).Radius) is not { } place)
+        if (Spot(me.Position, 50f, 80f, side, BodySize.ForMonster(allyMonster).Radius) is not { } place)
         {
             return false;
         }
@@ -199,7 +226,7 @@ public sealed class OttoDirector
         for (var i = 0; i < count; i++)
         {
             var monster = monsters[_random.Next(monsters.Length)];
-            if (OttoPlacement.SpotAround(_shard, _random, place, 12f, 20f, side + MathF.PI + ((i - 1) * 0.5f), BodySize.ForMonster(monster).Radius) is not { } spot)
+            if (Spot(place, 12f, 20f, side + MathF.PI + ((i - 1) * 0.5f), BodySize.ForMonster(monster).Radius) is not { } spot)
             {
                 continue;
             }
@@ -255,12 +282,41 @@ public sealed class OttoDirector
         if (players.Count == 0 || now - evt.Start > _eventLifetimeMs)
         {
             End(evt, false, null);
+            return;
+        }
+
+        SendMarkers(evt, players);
+    }
+
+    // A point on the map where to go (the client component that shows Crash Down's markers), sent when it moved
+    private void SendMarkers(OttoEvent evt, List<INetworkPlayer> players)
+    {
+        var (label, at) = evt.Kind == OttoEventKind.Rescue && evt.Ally != null
+            ? ("Soldat de l'Accord attaqué", evt.Ally.Position)
+            : ("Embuscade", evt.Hostiles[0].Position);
+        var key = $"{label}|{MathF.Round(at.X / 5f)}|{MathF.Round(at.Y / 5f)}";
+        foreach (var player in players)
+        {
+            if (evt.MarkersSent.TryGetValue(player.CharacterEntity.EntityId, out var sent) && sent == key)
+            {
+                continue;
+            }
+
+            evt.MarkersSent[player.CharacterEntity.EntityId] = key;
+            CraftingService.SendUi(_shard, player, new { r = "markers", list = new[] { new { label, x = MathF.Round(at.X, 1), y = MathF.Round(at.Y, 1), z = MathF.Round(at.Z, 1) } } });
         }
     }
 
     private void End(OttoEvent evt, bool cleared, List<INetworkPlayer>? players)
     {
         _events.Remove(evt);
+
+        // Takes the point off the map
+        foreach (var player in Players().Where(p => evt.MarkersSent.ContainsKey(p.CharacterEntity.EntityId)))
+        {
+            CraftingService.SendUi(_shard, player, new { r = "markers", list = Array.Empty<object>() });
+        }
+
         foreach (var npc in evt.Hostiles.Where(n => _shard.Entities.ContainsKey(n.EntityId)))
         {
             _shard.EntityMan.Remove(npc);
@@ -338,4 +394,6 @@ public sealed class OttoEvent(OttoEventKind kind, Vector3 center, ulong start)
     public List<CharacterEntity> Hostiles { get; } = [];
 
     public CharacterEntity? Ally { get; init; }
+
+    public Dictionary<ulong, string> MarkersSent { get; } = new();
 }
