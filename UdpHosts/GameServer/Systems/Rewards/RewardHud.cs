@@ -5,6 +5,7 @@ using System.Linq;
 using AeroMessages.Common;
 using AeroMessages.GSS.Character;
 using AeroMessages.GSS.Character.Event;
+using AeroMessages.GSS.Generic;
 using GameServer.Protocol;
 
 namespace GameServer.Systems.Rewards;
@@ -12,7 +13,8 @@ namespace GameServer.Systems.Rewards;
 /// <summary>
 ///     The game's own reward displays, for anything the server hands out outside of loot drops (those show it already):
 ///     the item flying to the HUD with its name and amount (SimulateLootPickup), and the reward screen at the end of an
-///     activity (DisplayRewards, like the LGV races).
+///     activity (DisplayRewards, like the LGV races; screen type 2 is the mission one), and the banner in the middle of
+///     the screen (DisplayUiNotification, e.g. "Mission Complete").
 /// </summary>
 public static class RewardHud
 {
@@ -34,8 +36,20 @@ public static class RewardHud
         player.NetChannels[ChannelType.ReliableGss].SendMessage(message, player.CharacterEntity.EntityId);
     }
 
+    /// <summary>The banner in the middle of the screen with a game text (dblocalization::LocalizedText)</summary>
+    public static void Banner(INetworkPlayer player, uint textId, uint seconds = 5)
+    {
+        if (player.CharacterEntity == null)
+        {
+            return;
+        }
+
+        var message = new DisplayUiNotification { LocalizedTextId = textId, Duration = seconds, Arguments = [], Banner = DisplayUiNotification.BannerType.Normal };
+        player.NetChannels[ChannelType.ReliableGss].SendMessage(message, player.CharacterEntity.EntityId);
+    }
+
     /// <summary>The reward screen: a title (dblocalization::LocalizedText), the items won and a few stats</summary>
-    public static void Screen(INetworkPlayer player, uint titleTextId, IEnumerable<(uint SdbId, uint Quantity)> items, IEnumerable<(uint NameTextId, float Value)>? stats = null)
+    public static void Screen(INetworkPlayer player, uint titleTextId, IEnumerable<(uint SdbId, uint Quantity)> items, IEnumerable<(uint NameTextId, float Value)>? stats = null, byte screenType = 0, uint experience = 0)
     {
         if (player.CharacterEntity == null)
         {
@@ -52,8 +66,8 @@ public static class RewardHud
             Rewards2 = [],
             ResourceTargetId = new EntityId { Backing = 0 },
             ResourceTargetType = 0,
-            Experience = 0,
-            ScreenType = 0,
+            Experience = experience,
+            ScreenType = screenType,
             DisplayQuality = 0,
             Reputations = [],
         };

@@ -59,6 +59,10 @@ public sealed class OttoDirector
     private const uint TextDefendZone = 201941;         // "Defend Zone"
     private const uint TextRetrieveCrystals = 415948;   // "Retrieve Crystals"
     private const uint TextAresJobComplete = 219520;    // "ARES Job Complete", title of the reward screen
+    private const uint TextAresMission = 164248;        // "ARES Mission", banner when one starts
+    private const uint TextMissionComplete = 10292;     // "Mission Complete"
+    private const uint TextMissionFailed = 128679;      // "Mission Failed"
+    private const byte MissionRewardScreen = 2;         // dbcharacter::RewardScreenType "Mission"
 
     // Accord engineers, for "Defend the Accord Engineer"
     private static readonly uint[] _engineers = [288, 316, 319, 1481];
@@ -345,6 +349,11 @@ public sealed class OttoDirector
         var guid = _shard.GetNextGuid((byte)Controller.Encounter);
         evt.Arc = new OttoArc(_shard, guid, evt.Players, activity, healthOf != null ? new CharacterEntityHealth(healthOf.AeroEntityId) : null);
         _shard.EncounterMan.Add(guid, evt.Arc);
+        foreach (var player in evt.Players)
+        {
+            RewardHud.Banner(player, TextAresMission, 4);
+        }
+
         _events.Add(evt);
         Started++;
         _logger.Information("Otto: {Kind} at [{X:0}, {Y:0}] for {Count} player(s), {Hostiles} creatures", evt.Kind, evt.Center.X, evt.Center.Y, evt.Players.Count, evt.Hostiles.Count);
@@ -526,6 +535,14 @@ public sealed class OttoDirector
             _shard.EntityMan.Remove(core);
         }
 
+        if (!cleared)
+        {
+            foreach (var player in evt.Players.Where(p => p.CharacterEntity != null))
+            {
+                RewardHud.Banner(player, TextMissionFailed);
+            }
+        }
+
         if (cleared)
         {
             Cleared++;
@@ -538,11 +555,15 @@ public sealed class OttoDirector
                     OttoEventKind.Rescue => 40 + (6 * level),
                     _ => 30 + (5 * level),
                 });
+                var xp = (uint)(150 + (25 * level));
                 player.Inventory.AddResource(CrystiteId, crystite);
-                Tell(player, $"[ARES] Contrat rempli ! (+{crystite} Crystite)");
+                Tell(player, $"[ARES] Contrat rempli ! (+{crystite} Crystite, +{xp} XP)");
 
-                // The game's reward screen ("ARES Job Complete", the Crystite won, the time it took) and the Crystite flying to the HUD
-                RewardHud.Screen(player, TextAresJobComplete, [(CrystiteId, crystite)], [(RewardStatNames.Time, MathF.Floor((_shard.CurrentTimeLong - evt.Start) / 1000f))]);
+                // "Mission Complete" in the middle of the screen, the XP popup of a mission, the game's mission reward
+                // screen ("ARES Job Complete", the Crystite and XP won, the time it took) and the Crystite flying to the HUD
+                RewardHud.Banner(player, TextMissionComplete);
+                _shard.Progression.AwardXp(player, xp, uiType: global::GameServer.Systems.Progression.XpRewardUiType.FromMission);
+                RewardHud.Screen(player, TextAresJobComplete, [(CrystiteId, crystite)], [(RewardStatNames.Time, MathF.Floor((_shard.CurrentTimeLong - evt.Start) / 1000f)), (RewardStatNames.ExperiencePoints, xp)], MissionRewardScreen, xp);
                 RewardHud.Pickup(player, CrystiteId, crystite, AeroMessages.GSS.Character.Event.SimulateLootPickup.Type.MissionReward);
             }
         }
