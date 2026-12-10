@@ -137,6 +137,9 @@ public class Shard : IShard
     public PopulationDirector Population { get; }
 
     public global::GameServer.Systems.Otto.OttoDirector Otto { get; }
+
+    /// <summary>The SIN tower and first vehicle steps of Copacabana, in New Eden only</summary>
+    public global::GameServer.Systems.Story.SinTowerMission Story { get; private set; }
     public AbilitySystem Abilities { get; }
     public ProjectileSim ProjectileSim { get; }
     public WeaponSim WeaponSim { get; }
@@ -262,6 +265,11 @@ public class Shard : IShard
         last = Metrics.Tick(ShardSystem.Encounters, last);
         Population.Tick(deltaTime, currentTime, ct);
         Otto.Tick(deltaTime, currentTime, ct);
+        if (ZoneId == global::GameServer.Systems.Story.SinTowerMission.ZoneId && currentTime > 0)
+        {
+            Story ??= new global::GameServer.Systems.Story.SinTowerMission(this, GetNextGuid((byte)AeroMessages.Common.Controller.Encounter));
+            Story.Tick(currentTime);
+        }
         last = Metrics.Tick(ShardSystem.Population, last);
         Abilities.Tick(deltaTime, currentTime, ct);
         last = Metrics.Tick(ShardSystem.Abilities, last);

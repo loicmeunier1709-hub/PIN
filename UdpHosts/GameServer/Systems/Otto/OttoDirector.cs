@@ -1012,6 +1012,11 @@ public sealed class OttoDirector
         {
             var me = player.CharacterEntity;
             var markers = new List<(string Label, Vector3 At)>();
+            if (_shard.Story != null)
+            {
+                markers.AddRange(_shard.Story.MarkersFor(player));
+            }
+
             if (_guides.TryGetValue(me.EntityId, out var guide))
             {
                 if (_shard.CurrentTimeLong > guide.Until || Vector3.Distance(me.Position, guide.At) < 12f)
