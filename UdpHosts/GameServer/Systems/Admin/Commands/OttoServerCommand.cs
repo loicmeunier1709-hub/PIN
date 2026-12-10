@@ -1,0 +1,40 @@
+#nullable enable
+using System.Linq;
+using GameServer.Systems.Otto;
+
+namespace GameServer.Systems.Admin.Commands;
+
+/// <summary>Otto, the activity director: on/off, its state, or an event right now near you for testing</summary>
+[ServerCommand("Otto, événements aléatoires : otto | otto on|off | otto embuscade | otto allie | otto stop", "otto [on|off|embuscade|allie|stop]", "otto")]
+public class OttoServerCommand : ServerCommand
+{
+    public override void Execute(string[] parameters, ServerCommandContext context)
+    {
+        var otto = ((Shard)context.Shard).Otto;
+        var action = parameters.Length > 0 ? parameters[0].ToLowerInvariant() : string.Empty;
+        switch (action)
+        {
+            case "on" or "off":
+                OttoDirector.Enabled = action == "on";
+                SourceFeedback($"Otto {(OttoDirector.Enabled ? "activé" : "désactivé")}.", context);
+                return;
+            case "stop":
+                otto.StopAll();
+                SourceFeedback("Événements d'Otto en cours arrêtés.", context);
+                return;
+            case "embuscade" or "allie" or "allié" or "secours":
+                if (context.SourcePlayer is not INetworkPlayer player || player.CharacterEntity == null)
+                {
+                    SourceFeedback("Il faut un personnage en jeu.", context);
+                    return;
+                }
+
+                SourceFeedback(otto.Force(player, action), context);
+                return;
+            default:
+                SourceFeedback($"Otto {(OttoDirector.Enabled ? "activé" : "désactivé")} : {otto.Events.Count} événement(s) en cours, {otto.Started} lancé(s), {otto.Cleared} réussi(s) depuis le démarrage. "
+                               + string.Join(", ", otto.Events.Select(e => $"{e.Kind} ({e.Hostiles.Count} ennemis)")), context);
+                return;
+        }
+    }
+}

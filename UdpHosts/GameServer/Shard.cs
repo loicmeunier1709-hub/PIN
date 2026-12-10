@@ -99,6 +99,7 @@ public class Shard : IShard
         EntityMan = new EntityManager(this);
         EncounterMan = new EncounterManager(this);
         Population = new PopulationDirector(this);
+        Otto = new global::GameServer.Systems.Otto.OttoDirector(this);
         WeaponSim = new WeaponSim(this);
         TurretSim = new TurretSystem(this);
         ProjectileSim = new ProjectileSim(this, debugCallbacks);
@@ -134,6 +135,8 @@ public class Shard : IShard
     public EntityManager EntityMan { get; }
     public EncounterManager EncounterMan { get; }
     public PopulationDirector Population { get; }
+
+    public global::GameServer.Systems.Otto.OttoDirector Otto { get; }
     public AbilitySystem Abilities { get; }
     public ProjectileSim ProjectileSim { get; }
     public WeaponSim WeaponSim { get; }
@@ -258,6 +261,7 @@ public class Shard : IShard
         EncounterMan.Tick(deltaTime, currentTime, ct);
         last = Metrics.Tick(ShardSystem.Encounters, last);
         Population.Tick(deltaTime, currentTime, ct);
+        Otto.Tick(deltaTime, currentTime, ct);
         last = Metrics.Tick(ShardSystem.Population, last);
         Abilities.Tick(deltaTime, currentTime, ct);
         last = Metrics.Tick(ShardSystem.Abilities, last);
