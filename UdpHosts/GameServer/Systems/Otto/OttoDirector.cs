@@ -16,31 +16,36 @@ using Serilog;
 namespace GameServer.Systems.Otto;
 
 /// <summary>
-///     Otto, the activity director: now and then it gives a player in the open world an ARES mission close to them, so
-///     the map doesn't wait for the player to find something to do. Four contracts:
-///     Ambush (a pack of the area's creatures comes for the player), Rescue (an Accord engineer fighting a pack, to keep
+///     Otto, the activity director: now and then it posts an ARES mission close to a player in the open world, so the map
+///     doesn't wait for the player to find something to do. A posted mission waits at its site, shown on the map to every
+///     player around, and only starts when someone gets there; whoever comes along while it runs joins it. When everyone
+///     leaves a running mission, it goes back to waiting for the next one to come. Four contracts:
+///     Ambush (a pack of the area's creatures comes at whoever arrives), Rescue (an Accord engineer fighting a pack, to keep
 ///     alive), Defense (hold a zone against waves) and Recovery (pick up the crystite cores scattered around a spot).
 ///     The creatures are the ones of the nearest spawn region, at its level. The mission frame shows "ARES Mission" and
-///     the objective, a map marker shows where to go, the chat tells the details. Clearing one pays Crystite to everyone
-///     who took part. No mission starts in towns and outposts. The live game's Otto ran on the servers only, so the
-///     contracts, timings and rewards here are this server's own design.
+///     the objective, the chat tells the details, and the game's banners, XP popup and mission reward screen show the end.
+///     No mission is posted in towns and outposts. The live game's Otto ran on the servers only, so the contracts, timings
+///     and rewards here are this server's own design, the rewards after the FireFall wiki's table.
 /// </summary>
 public sealed class OttoDirector
 {
     public static bool Enabled = true;
 
     private const ulong _tickIntervalMs = 1000;
-    private const ulong _firstEventMinMs = 90_000;      // after joining the zone
-    private const ulong _firstEventMaxMs = 180_000;
-    private const ulong _nextEventMinMs = 240_000;      // between two missions of one player
-    private const ulong _nextEventMaxMs = 480_000;
-    private const double _startChance = 0.5;            // when the time comes, else it tries again a minute later
+    private const ulong _firstOfferMinMs = 90_000;      // after joining the zone
+    private const ulong _firstOfferMaxMs = 180_000;
+    private const ulong _nextOfferMinMs = 240_000;      // between two missions posted for one player
+    private const ulong _nextOfferMaxMs = 480_000;
+    private const double _offerChance = 0.5;            // when the time comes, else it tries again a minute later
     private const ulong _retryMs = 60_000;
-    private const ulong _eventLifetimeMs = 300_000;
-    private const float _abandonDistance = 300f;
-    private const float _partyRange = 60f;              // players this close when it starts take part
+    private const ulong _offerLifetimeMs = 600_000;     // a posted mission nobody went to goes away
+    private const float _offerVisibleRange = 500f;      // players this close see a posted mission on the map
+    private const ulong _activeLifetimeMs = 360_000;    // a started mission has this long
+    private const float _presenceRange = 150f;          // a started mission needs a participant this close
+    private const ulong _absenceMs = 30_000;            // ... or it goes back to waiting
+    private const float _joinRange = 60f;               // players this close to a started mission join it
     private const float _rewardRange = 100f;
-    private const float _busyRange = 150f;              // no second mission close to a running one
+    private const float _busyRange = 200f;              // no second mission close to another one
     private const uint CrystiteId = 10;
     private const uint AccordMeritPoint = 80404;
     private const uint CrystiteResonator = 30412;
@@ -49,7 +54,7 @@ public sealed class OttoDirector
     private const float _zoneRadius = 25f;
     private const ulong _defendMs = 150_000;
     private const ulong _defendWaveMs = 30_000;
-    private const ulong _reachZoneMs = 120_000;         // to get there
+    private const ulong _emptyZoneMs = 20_000;
 
     // Recovery: crystite cores to pick up
     private const uint CrystiteCoreCarryable = 30;      // "Crystite Core"
@@ -65,7 +70,7 @@ public sealed class OttoDirector
     private const uint TextMissionComplete = 10292;     // "Mission Complete"
     private const uint TextMissionFailed = 128679;      // "Mission Failed"
     private const byte MissionRewardScreen = 2;         // dbcharacter::RewardScreenType "Mission"
-    private const ulong BannerDelayMs = 1500;
+    private const ulong BannerDelayMs = 1500;           // the client drops a banner that comes with a frame change
 
     // Accord engineers, for "Defend the Accord Engineer"
     private static readonly uint[] _engineers = [288, 316, 319, 1481];
@@ -73,7 +78,7 @@ public sealed class OttoDirector
     // When no spawn region is near: Aranhas, spitters and workers
     private static readonly uint[] _fallbackMonsters = [2342, 2343, 2345];
 
-    // Towns and outposts (where the Supply Officers stand): no mission starts this close, and no creature appears there
+    // Towns and outposts (where the Supply Officers stand): no mission is posted this close
     private const float _townRadius = 180f;
     private static readonly Dictionary<uint, Vector2[]> _towns = new()
     {
@@ -85,7 +90,8 @@ public sealed class OttoDirector
     private readonly Shard _shard;
     private readonly ILogger _logger;
     private readonly Random _random = new();
-    private readonly Dictionary<ulong, ulong> _nextEventAt = new();   // character id -> time
+    private readonly Dictionary<ulong, ulong> _nextOfferAt = new();     // character id -> time
+    private readonly Dictionary<ulong, string> _markersSent = new();    // character id -> markers last sent
     private readonly List<OttoEvent> _events = [];
     private ulong _lastTick;
 
@@ -111,49 +117,33 @@ public sealed class OttoDirector
         _lastTick = currentTime;
         foreach (var evt in _events.ToList())
         {
-            Update(evt, currentTime);
+            if (evt.State == OttoEventState.Posted)
+            {
+                UpdatePosted(evt, currentTime);
+            }
+            else
+            {
+                UpdateActive(evt, currentTime);
+            }
         }
 
-        if (!Enabled)
+        if (Enabled)
         {
-            return;
+            OfferToPlayers(currentTime);
         }
 
-        foreach (var player in Players())
-        {
-            var character = player.CharacterEntity;
-            if (!_nextEventAt.TryGetValue(character.EntityId, out var at))
-            {
-                _nextEventAt[character.EntityId] = currentTime + RandomMs(_firstEventMinMs, _firstEventMaxMs);
-                continue;
-            }
-
-            if (currentTime < at)
-            {
-                continue;
-            }
-
-            if (!character.IsAlive || character.IsAttached || InTown(character.Position, _townRadius)
-                || _events.Any(e => e.Players.Contains(player) || Vector3.Distance(e.Center, character.Position) < _busyRange)
-                || _random.NextDouble() > _startChance)
-            {
-                _nextEventAt[character.EntityId] = currentTime + _retryMs;
-                continue;
-            }
-
-            var started = Start((OttoEventKind)_random.Next(4), player, currentTime);
-            _nextEventAt[character.EntityId] = currentTime + (started ? RandomMs(_nextEventMinMs, _nextEventMaxMs) : _retryMs);
-        }
+        SendAllMarkers();
 
         // Forget the players that left
         var here = Players().Select(p => p.CharacterEntity.EntityId).ToHashSet();
-        foreach (var gone in _nextEventAt.Keys.Where(id => !here.Contains(id)).ToList())
+        foreach (var gone in _nextOfferAt.Keys.Where(id => !here.Contains(id)).ToList())
         {
-            _nextEventAt.Remove(gone);
+            _nextOfferAt.Remove(gone);
+            _markersSent.Remove(gone);
         }
     }
 
-    /// <summary>Starts a mission at once near the player (the otto command)</summary>
+    /// <summary>Posts a mission right next to the player (the otto command), it starts as soon as they're at its site</summary>
     public string Force(INetworkPlayer player, string kind)
     {
         var which = kind switch
@@ -163,8 +153,8 @@ public sealed class OttoDirector
             "recuperation" or "récupération" or "cristaux" => OttoEventKind.Recovery,
             _ => OttoEventKind.Ambush,
         };
-        return Start(which, player, _shard.CurrentTimeLong)
-            ? "Otto lance une mission ARES près de toi."
+        return Post(which, player, _shard.CurrentTimeLong, 30f, 50f) is { } evt
+            ? $"Otto a posté une mission ARES {Direction(player.CharacterEntity.Position, evt.Center)}, à {Vector3.Distance(player.CharacterEntity.Position, evt.Center):0} m : va sur place pour la lancer."
             : "Otto n'a pas trouvé de place pour une mission ici : tu es en ville, ou il n'y a pas de sol praticable autour.";
     }
 
@@ -172,29 +162,22 @@ public sealed class OttoDirector
     {
         foreach (var evt in _events.ToList())
         {
-            End(evt, false);
+            Clear(evt);
+            _events.Remove(evt);
         }
     }
 
-    private bool Start(OttoEventKind kind, INetworkPlayer player, ulong now) => kind switch
-    {
-        OttoEventKind.Rescue => StartRescue(player, now),
-        OttoEventKind.Defense => StartDefense(player, now),
-        OttoEventKind.Recovery => StartRecovery(player, now),
-        _ => StartAmbush(player, now),
-    };
-
     private IEnumerable<INetworkPlayer> Players() => _shard.Clients.Values.Where(p => p.CanReceiveGSS && p.CharacterEntity != null);
 
-    private HashSet<INetworkPlayer> Party(INetworkPlayer player)
-        => Players().Where(p => p == player || Vector3.Distance(p.CharacterEntity.Position, player.CharacterEntity.Position) <= _partyRange).ToHashSet();
+    private IEnumerable<INetworkPlayer> PlayersNear(Vector3 at, float range)
+        => Players().Where(p => p.CharacterEntity.IsAlive && Vector3.Distance(p.CharacterEntity.Position, at) <= range);
 
     private ulong RandomMs(ulong min, ulong max) => min + (ulong)(_random.NextDouble() * (max - min));
 
     private bool InTown(Vector3 position, float radius)
         => _towns.TryGetValue(_shard.ZoneId, out var towns) && towns.Any(t => Vector2.Distance(t, new Vector2(position.X, position.Y)) < radius);
 
-    // A spot for a mission creature or object, never inside a town
+    // A spot for a mission, a creature or an object, never inside a town
     private Vector3? Spot(Vector3 center, float min, float max, float angle, float radius)
     {
         for (var attempt = 0; attempt < 3; attempt++)
@@ -207,6 +190,138 @@ public sealed class OttoDirector
 
         return null;
     }
+
+    // ---- Posting ------------------------------------------------------------------------------------------------------
+
+    private void OfferToPlayers(ulong now)
+    {
+        foreach (var player in Players())
+        {
+            var character = player.CharacterEntity;
+            if (!_nextOfferAt.TryGetValue(character.EntityId, out var at))
+            {
+                _nextOfferAt[character.EntityId] = now + RandomMs(_firstOfferMinMs, _firstOfferMaxMs);
+                continue;
+            }
+
+            if (now < at)
+            {
+                continue;
+            }
+
+            // Not in towns, not while one is already waiting for them close by
+            if (!character.IsAlive || character.IsAttached || InTown(character.Position, _townRadius)
+                || _events.Any(e => e.Players.Contains(player) || Vector3.Distance(e.Center, character.Position) < _offerVisibleRange)
+                || _random.NextDouble() > _offerChance)
+            {
+                _nextOfferAt[character.EntityId] = now + _retryMs;
+                continue;
+            }
+
+            var posted = Post((OttoEventKind)_random.Next(4), player, now, 80f, 160f) != null;
+            _nextOfferAt[character.EntityId] = now + (posted ? RandomMs(_nextOfferMinMs, _nextOfferMaxMs) : _retryMs);
+        }
+    }
+
+    // A mission waiting at a site some way from the player, told to everyone around
+    private OttoEvent? Post(OttoEventKind kind, INetworkPlayer player, ulong now, float min, float max)
+    {
+        var me = player.CharacterEntity;
+        var side = (float)(_random.NextDouble() * MathF.Tau);
+        if (Spot(me.Position, min, max, side, 1f) is not { } site || _events.Any(e => Vector3.Distance(e.Center, site) < _busyRange))
+        {
+            return null;
+        }
+
+        var evt = new OttoEvent(kind, site, now);
+        _events.Add(evt);
+        foreach (var other in PlayersNear(site, _offerVisibleRange))
+        {
+            var from = other.CharacterEntity.Position;
+            Tell(other, $"[ARES] Nouvelle mission : {KindName(kind)}, {Direction(from, site)} à {Vector3.Distance(from, site):0} m. Elle démarre quand quelqu'un arrive sur place.");
+        }
+
+        _logger.Information("Otto: posted {Kind} at [{X:0}, {Y:0}]", kind, site.X, site.Y);
+        return evt;
+    }
+
+    private static string KindName(OttoEventKind kind) => kind switch
+    {
+        OttoEventKind.Ambush => "Élimination de menace",
+        OttoEventKind.Rescue => "Défendre l'ingénieur de l'Accord",
+        OttoEventKind.Defense => "Défendre la zone",
+        _ => "Récupérer les cristaux",
+    };
+
+    // How close someone has to be for it to start
+    private static float StartRange(OttoEventKind kind) => kind switch
+    {
+        OttoEventKind.Defense => _zoneRadius,
+        OttoEventKind.Rescue => 60f,
+        _ => 40f,
+    };
+
+    private void UpdatePosted(OttoEvent evt, ulong now)
+    {
+        var arrived = PlayersNear(evt.Center, StartRange(evt.Kind)).Where(p => !p.CharacterEntity.IsAttached).ToList();
+        if (arrived.Count > 0)
+        {
+            Activate(evt, arrived, now);
+            return;
+        }
+
+        if (now - evt.PostedAt > _offerLifetimeMs)
+        {
+            _events.Remove(evt);
+        }
+    }
+
+    // ---- Starting -----------------------------------------------------------------------------------------------------
+
+    private void Activate(OttoEvent evt, List<INetworkPlayer> arrived, ulong now)
+    {
+        evt.Players.Clear();
+        foreach (var player in PlayersNear(evt.Center, _joinRange).Concat(arrived))
+        {
+            evt.Players.Add(player);
+        }
+
+        var first = arrived[0].CharacterEntity;
+        var (monsters, level) = AreaMonsters(first);
+        var ok = evt.Kind switch
+        {
+            OttoEventKind.Rescue => ActivateRescue(evt, monsters, level),
+            OttoEventKind.Defense => ActivateDefense(evt, now),
+            OttoEventKind.Recovery => ActivateRecovery(evt, monsters, level),
+            _ => ActivateAmbush(evt, monsters, level, first),
+        };
+        if (!ok)
+        {
+            Clear(evt);
+            _events.Remove(evt);
+            return;
+        }
+
+        evt.State = OttoEventState.Active;
+        evt.ActivatedAt = now;
+        evt.LastPresence = now;
+        ShowFrame(evt);
+        Started++;
+        foreach (var player in evt.Players)
+        {
+            Tell(player, Briefing(evt));
+        }
+
+        _logger.Information("Otto: {Kind} started at [{X:0}, {Y:0}] for {Count} player(s), {Hostiles} creatures", evt.Kind, evt.Center.X, evt.Center.Y, evt.Players.Count, evt.Hostiles.Count);
+    }
+
+    private string Briefing(OttoEvent evt) => evt.Kind switch
+    {
+        OttoEventKind.Ambush => "[ARES] Embuscade ! Élimine toutes les créatures.",
+        OttoEventKind.Rescue => "[ARES] L'ingénieur de l'Accord est attaqué : garde-le en vie et élimine les assaillants.",
+        OttoEventKind.Defense => $"[ARES] Tiens la zone {_defendMs / 60000.0:0.#} minutes, reste à moins de {_zoneRadius:0} m du centre.",
+        _ => $"[ARES] Ramasse {_coresNeeded} noyaux de crystite (touche E). Des créatures les gardent.",
+    };
 
     // A pack of the area: `count` creatures around `around`, after `target` (a character) and heading to `goal`
     private int SpawnPack(OttoEvent evt, uint[] monsters, byte level, int count, Vector3 around, float min, float max, float side, CharacterEntity? target, Vector3 goal, bool fightsNpcs)
@@ -241,90 +356,43 @@ public sealed class OttoDirector
         return spawned;
     }
 
-    // Ambush: a pack of the area comes for the player from one side
-    private bool StartAmbush(INetworkPlayer player, ulong now)
+    private bool ActivateAmbush(OttoEvent evt, uint[] monsters, byte level, CharacterEntity target)
     {
-        var me = player.CharacterEntity;
-        var (monsters, level) = AreaMonsters(me);
-        var party = Party(player);
-        var evt = new OttoEvent(OttoEventKind.Ambush, me.Position, now, party);
         var side = (float)(_random.NextDouble() * MathF.Tau);
-        if (SpawnPack(evt, monsters, level, 3 + _random.Next(0, 3) + (party.Count - 1), me.Position, 35f, 50f, side, me, me.Position, false) == 0)
-        {
-            return false;
-        }
-
-        Begin(evt, TextAmbush, null);
-        TellParty(evt, $"[ARES] Embuscade ! Des créatures arrivent {Direction(me.Position, evt.Hostiles[0].Position)}. Élimine-les toutes.");
-        return true;
+        return SpawnPack(evt, monsters, level, 3 + _random.Next(0, 3) + (evt.Players.Count - 1), evt.Center, 30f, 45f, side, target, evt.Center, false) > 0;
     }
 
-    // Rescue: an Accord engineer fighting a pack, to keep alive
-    private bool StartRescue(INetworkPlayer player, ulong now)
+    private bool ActivateRescue(OttoEvent evt, uint[] monsters, byte level)
     {
-        var me = player.CharacterEntity;
-        var (monsters, level) = AreaMonsters(me);
         var engineer = _engineers[_random.Next(_engineers.Length)];
-        var side = (float)(_random.NextDouble() * MathF.Tau);
-        if (Spot(me.Position, 50f, 80f, side, BodySize.ForMonster(engineer).Radius) is not { } place)
-        {
-            return false;
-        }
-
-        var ally = _shard.EntityMan.SpawnCharacter(engineer, place, level: level);
+        var ally = _shard.EntityMan.SpawnCharacter(engineer, evt.Center, level: level);
         if (ally == null)
         {
             return false;
         }
 
-        // Holds on long enough for the player to get there
+        // Holds on a while, the players are close already
         ally.FightsNpcs = true;
-        ally.SetMaxHealth((int)(ally.MaxHealth.Value * 4), true);
-        _shard.AI.SetHome(ally, place);
+        ally.SetMaxHealth((int)(ally.MaxHealth.Value * 3), true);
+        _shard.AI.SetHome(ally, evt.Center);
+        evt.Ally = ally;
+        var side = (float)(_random.NextDouble() * MathF.Tau);
+        return SpawnPack(evt, monsters, level, 3 + _random.Next(0, 2) + (evt.Players.Count - 1), evt.Center, 15f, 25f, side, ally, evt.Center, true) > 0;
+    }
 
-        var evt = new OttoEvent(OttoEventKind.Rescue, place, now, Party(player)) { Ally = ally };
-        if (SpawnPack(evt, monsters, level, 3 + _random.Next(0, 2), place, 12f, 20f, side + MathF.PI, ally, place, true) == 0)
-        {
-            _shard.EntityMan.Remove(ally);
-            return false;
-        }
-
-        Begin(evt, TextProtectEngineer, ally);
-        TellParty(evt, $"[ARES] Un ingénieur de l'Accord est attaqué {Direction(me.Position, place)}, à {Vector3.Distance(me.Position, place):0} m. Garde-le en vie !");
+    private bool ActivateDefense(OttoEvent evt, ulong now)
+    {
+        evt.HoldStart = now;
+        evt.LastInZone = now;
+        evt.NextWave = now + 5_000;
         return true;
     }
 
-    // Defense: a zone to hold, waves come while someone stands in it
-    private bool StartDefense(INetworkPlayer player, ulong now)
+    private bool ActivateRecovery(OttoEvent evt, uint[] monsters, byte level)
     {
-        var me = player.CharacterEntity;
-        var side = (float)(_random.NextDouble() * MathF.Tau);
-        if (Spot(me.Position, 30f, 50f, side, 1f) is not { } place)
-        {
-            return false;
-        }
-
-        var evt = new OttoEvent(OttoEventKind.Defense, place, now, Party(player));
-        Begin(evt, TextDefendZone, null);
-        TellParty(evt, $"[ARES] Une zone est à défendre {Direction(me.Position, place)}, à {Vector3.Distance(me.Position, place):0} m. Tiens-la {_defendMs / 60000.0:0.#} minutes.");
-        return true;
-    }
-
-    // Recovery: crystite cores scattered around a spot, a few creatures on them
-    private bool StartRecovery(INetworkPlayer player, ulong now)
-    {
-        var me = player.CharacterEntity;
-        var (monsters, level) = AreaMonsters(me);
-        var side = (float)(_random.NextDouble() * MathF.Tau);
-        if (Spot(me.Position, 40f, 60f, side, 1f) is not { } place)
-        {
-            return false;
-        }
-
-        var evt = new OttoEvent(OttoEventKind.Recovery, place, now, Party(player));
         for (var i = 0; i < _coresNeeded + 1; i++)
         {
-            if (Spot(place, 3f, 18f, i * MathF.Tau / (_coresNeeded + 1), 0.5f) is { } spot)
+            if (Spot(evt.Center, 3f, 18f, i * MathF.Tau / (_coresNeeded + 1), 0.5f) is { } spot)
             {
                 evt.Cores.Add(_shard.EntityMan.SpawnCarryable(CrystiteCoreCarryable, spot + new Vector3(0, 0, 0.3f)));
             }
@@ -332,50 +400,84 @@ public sealed class OttoDirector
 
         if (evt.Cores.Count < _coresNeeded)
         {
-            foreach (var core in evt.Cores)
-            {
-                _shard.EntityMan.Remove(core);
-            }
-
             return false;
         }
 
-        SpawnPack(evt, monsters, level, 2 + _random.Next(0, 2), place, 4f, 12f, side, null, place, false);
-        Begin(evt, TextRetrieveCrystals, null);
-        TellParty(evt, $"[ARES] Des noyaux de crystite sont tombés {Direction(me.Position, place)}, à {Vector3.Distance(me.Position, place):0} m. Ramasses-en {_coresNeeded} (touche E).");
+        SpawnPack(evt, monsters, level, 2 + _random.Next(0, 2) + (evt.Players.Count - 1), evt.Center, 4f, 12f, (float)(_random.NextDouble() * MathF.Tau), null, evt.Center, false);
         return true;
     }
 
-    // Shows the mission frame to the party
-    private void Begin(OttoEvent evt, uint activity, CharacterEntity? healthOf)
+    // The mission frame for the participants, the "ARES Mission" banner a moment later. Called again when someone joins.
+    private void ShowFrame(OttoEvent evt, IEnumerable<INetworkPlayer>? bannerFor = null)
     {
+        if (evt.Arc != null)
+        {
+            _shard.EncounterMan.Remove(evt.Arc);
+        }
+
         var guid = _shard.GetNextGuid((byte)Controller.Encounter);
-        evt.Arc = new OttoArc(_shard, guid, evt.Players, activity, healthOf != null ? new CharacterEntityHealth(healthOf.AeroEntityId) : null);
+        var activity = evt.Kind switch
+        {
+            OttoEventKind.Rescue => TextProtectEngineer,
+            OttoEventKind.Defense => TextDefendZone,
+            OttoEventKind.Recovery => TextRetrieveCrystals,
+            _ => TextAmbush,
+        };
+        evt.Arc = new OttoArc(_shard, guid, evt.Players, activity, evt.Ally != null ? new CharacterEntityHealth(evt.Ally.AeroEntityId) : null);
         _shard.EncounterMan.Add(guid, evt.Arc);
-        // A moment later: the client drops a banner that arrives together with the mission frame
-        var starting = evt.Players.ToList();
+
+        var banner = (bannerFor ?? evt.Players).ToList();
         _shard.Post(() =>
         {
-            foreach (var player in starting.Where(p => p.CharacterEntity != null))
+            foreach (var player in banner.Where(p => p.CharacterEntity != null))
             {
                 RewardHud.Banner(_shard, player, TextAresMission, 5);
             }
         }, BannerDelayMs);
-
-        _events.Add(evt);
-        Started++;
-        _logger.Information("Otto: {Kind} at [{X:0}, {Y:0}] for {Count} player(s), {Hostiles} creatures", evt.Kind, evt.Center.X, evt.Center.Y, evt.Players.Count, evt.Hostiles.Count);
     }
 
-    private void Update(OttoEvent evt, ulong now)
+    // ---- Running ------------------------------------------------------------------------------------------------------
+
+    private void UpdateActive(OttoEvent evt, ulong now)
     {
         evt.Hostiles.RemoveAll(n => !n.IsAlive || !_shard.Entities.ContainsKey(n.EntityId));
         evt.Players.RemoveWhere(p => p.CharacterEntity == null || !_shard.Clients.Values.Contains(p));
-        var near = evt.Players.Where(p => Vector3.Distance(p.CharacterEntity.Position, evt.Center) <= _abandonDistance).ToList();
-        if (near.Count == 0 || now - evt.Start > _eventLifetimeMs)
+
+        // Whoever comes along joins
+        var newcomers = PlayersNear(evt.Center, _joinRange).Where(p => !evt.Players.Contains(p)).ToList();
+        if (newcomers.Count > 0)
         {
-            TellParty(evt, "[ARES] Mission abandonnée.");
-            End(evt, false);
+            foreach (var player in newcomers)
+            {
+                evt.Players.Add(player);
+                Tell(player, "[ARES] Tu rejoins la mission en cours. " + Briefing(evt).Replace("[ARES] ", string.Empty));
+            }
+
+            ShowFrame(evt, newcomers);
+        }
+
+        // Nobody around any more: it goes back to waiting, for them or someone else
+        if (evt.Players.Any(p => Vector3.Distance(p.CharacterEntity.Position, evt.Center) <= _presenceRange))
+        {
+            evt.LastPresence = now;
+        }
+        else if (now - evt.LastPresence > _absenceMs)
+        {
+            foreach (var player in evt.Players)
+            {
+                Tell(player, "[ARES] Tu t'es éloigné : la mission est remise en attente, elle redémarrera quand quelqu'un reviendra sur place.");
+            }
+
+            Clear(evt);
+            evt.State = OttoEventState.Posted;
+            evt.PostedAt = now;
+            evt.Players.Clear();
+            return;
+        }
+
+        if (now - evt.ActivatedAt > _activeLifetimeMs)
+        {
+            Fail(evt, "[ARES] Temps écoulé. Mission échouée.");
             return;
         }
 
@@ -384,8 +486,7 @@ public sealed class OttoDirector
             case OttoEventKind.Ambush:
                 if (evt.Hostiles.Count == 0)
                 {
-                    End(evt, true);
-                    return;
+                    Succeed(evt);
                 }
 
                 break;
@@ -393,87 +494,52 @@ public sealed class OttoDirector
             case OttoEventKind.Rescue:
                 if (evt.Ally == null || !evt.Ally.IsAlive || !_shard.Entities.ContainsKey(evt.Ally.EntityId))
                 {
-                    TellParty(evt, "[ARES] L'ingénieur de l'Accord est tombé. Mission échouée.");
-                    End(evt, false);
-                    return;
+                    Fail(evt, "[ARES] L'ingénieur de l'Accord est tombé. Mission échouée.");
                 }
-
-                if (evt.Hostiles.Count == 0)
+                else if (evt.Hostiles.Count == 0)
                 {
-                    End(evt, true);
-                    return;
+                    Succeed(evt);
                 }
 
                 break;
 
             case OttoEventKind.Defense:
-                if (!UpdateDefense(evt, now))
-                {
-                    return;
-                }
-
+                UpdateDefense(evt, now);
                 break;
 
             case OttoEventKind.Recovery:
                 UpdateRecovery(evt);
                 if (evt.Collected >= _coresNeeded)
                 {
-                    End(evt, true);
-                    return;
+                    Succeed(evt);
                 }
-
-                if (evt.Cores.Count + evt.Collected < _coresNeeded)
+                else if (evt.Cores.Count + evt.Collected < _coresNeeded)
                 {
-                    TellParty(evt, "[ARES] Il ne reste plus assez de noyaux. Mission échouée.");
-                    End(evt, false);
-                    return;
+                    Fail(evt, "[ARES] Il ne reste plus assez de noyaux. Mission échouée.");
                 }
 
                 break;
         }
-
-        SendMarkers(evt);
     }
 
-    // False when the mission ended
-    private bool UpdateDefense(OttoEvent evt, ulong now)
+    private void UpdateDefense(OttoEvent evt, ulong now)
     {
         var inZone = evt.Players.Where(p => Vector3.Distance(p.CharacterEntity.Position, evt.Center) <= _zoneRadius).ToList();
-        if (evt.HoldStart == 0)
-        {
-            if (inZone.Count > 0)
-            {
-                evt.HoldStart = now;
-                evt.NextWave = now + 5_000;
-                evt.LastInZone = now;
-                TellParty(evt, $"[ARES] Zone atteinte : tiens-la {_defendMs / 60000.0:0.#} minutes, reste à moins de {_zoneRadius:0} m du centre.");
-            }
-            else if (now - evt.Start > _reachZoneMs)
-            {
-                TellParty(evt, "[ARES] Personne n'a rejoint la zone. Mission échouée.");
-                End(evt, false);
-                return false;
-            }
-
-            return true;
-        }
-
         if (inZone.Count > 0)
         {
             evt.LastInZone = now;
         }
-        else if (now - evt.LastInZone > 20_000)
+        else if (now - evt.LastInZone > _emptyZoneMs)
         {
-            TellParty(evt, "[ARES] La zone a été abandonnée. Mission échouée.");
-            End(evt, false);
-            return false;
+            Fail(evt, "[ARES] La zone a été abandonnée. Mission échouée.");
+            return;
         }
 
         var held = now - evt.HoldStart;
         if (held >= _defendMs)
         {
-            End(evt, true);
-            return false;
+            Succeed(evt);
+            return;
         }
 
         // The time left, every 30 s
@@ -487,12 +553,10 @@ public sealed class OttoDirector
         if (now >= evt.NextWave && evt.Hostiles.Count < 10)
         {
             evt.NextWave = now + _defendWaveMs;
-            var anyone = inZone.Count > 0 ? inZone[_random.Next(inZone.Count)].CharacterEntity : null;
-            var (monsters, level) = AreaMonsters(anyone ?? evt.Players.First().CharacterEntity);
+            var anyone = inZone.Count > 0 ? inZone[_random.Next(inZone.Count)].CharacterEntity : evt.Players.First().CharacterEntity;
+            var (monsters, level) = AreaMonsters(anyone);
             SpawnPack(evt, monsters, level, 2 + _random.Next(0, 2) + (evt.Players.Count - 1), evt.Center, 35f, 45f, (float)(_random.NextDouble() * MathF.Tau), anyone, evt.Center, false);
         }
-
-        return true;
     }
 
     // A core someone picked up counts and goes away
@@ -519,18 +583,15 @@ public sealed class OttoDirector
         }
     }
 
-    private void End(OttoEvent evt, bool cleared)
+    // ---- Ending -------------------------------------------------------------------------------------------------------
+
+    // Takes away the frame, the creatures, the cores and the engineer
+    private void Clear(OttoEvent evt)
     {
-        _events.Remove(evt);
         if (evt.Arc != null)
         {
             _shard.EncounterMan.Remove(evt.Arc);
-        }
-
-        // Takes the points off the map
-        foreach (var player in evt.Players.Where(p => p.CharacterEntity != null && evt.MarkersSent.ContainsKey(p.CharacterEntity.EntityId)))
-        {
-            CraftingService.SendUi(_shard, player, new { r = "markers", list = Array.Empty<object>() });
+            evt.Arc = null;
         }
 
         foreach (var npc in evt.Hostiles.Where(n => _shard.Entities.ContainsKey(n.EntityId)))
@@ -538,52 +599,51 @@ public sealed class OttoDirector
             _shard.EntityMan.Remove(npc);
         }
 
+        evt.Hostiles.Clear();
         foreach (var core in evt.Cores.Where(c => _shard.Entities.ContainsKey(c.EntityId)))
         {
             _shard.EntityMan.Remove(core);
         }
 
-        if (!cleared)
-        {
-            var failed = evt.Players.Where(p => p.CharacterEntity != null).ToList();
-            _shard.Post(() =>
-            {
-                foreach (var player in failed.Where(p => p.CharacterEntity != null))
-                {
-                    RewardHud.Banner(_shard, player, TextMissionFailed);
-                }
-            }, BannerDelayMs);
-        }
-
-        if (cleared)
-        {
-            Cleared++;
-            var winners = evt.Players.Where(p => p.CharacterEntity != null && Vector3.Distance(p.CharacterEntity.Position, evt.Center) <= _rewardRange).ToList();
-            var squad = winners.Count > 1;
-            var (ores, _, _) = Resources.ResourceMap.At(_shard, evt.Center);
-            var seconds = MathF.Floor((_shard.CurrentTimeLong - evt.Start) / 1000f);
-            foreach (var player in winners)
-            {
-                var items = MissionRewards(evt.Kind, Math.Max(1, (int)player.CharacterEntity.Level), squad, ores, out var xp);
-                foreach (var (sdbId, quantity) in items)
-                {
-                    player.Inventory.AddResource(sdbId, quantity);
-                    RewardHud.Pickup(player, sdbId, quantity, AeroMessages.GSS.Character.Event.SimulateLootPickup.Type.MissionReward);
-                }
-
-                _shard.Progression.AwardXp(player, xp, uiType: global::GameServer.Systems.Progression.XpRewardUiType.FromMission);
-                Tell(player, $"[ARES] Contrat rempli ! +{xp} XP, " + string.Join(", ", items.Select(i => $"{i.Quantity} {ItemName(i.SdbId)}")));
-
-                // "Mission Complete" once the mission frame is gone, then the mission reward screen ("ARES Job Complete",
-                // everything won, the time) once the banner had its time
-                var winner = player;
-                _shard.Post(() => RewardHud.Banner(_shard, winner, TextMissionComplete), BannerDelayMs);
-                _shard.Post(() => RewardHud.Screen(winner, TextAresJobComplete, items, [(RewardStatNames.Time, seconds), (RewardStatNames.ExperiencePoints, xp)], MissionRewardScreen, xp), BannerDelayMs + 4_000);
-            }
-        }
-
-        // The rescued engineer walks off a little later, a fallen one is cleaned up
+        evt.Cores.Clear();
+        evt.Collected = 0;
         if (evt.Ally is { } ally && _shard.Entities.ContainsKey(ally.EntityId))
+        {
+            _shard.EntityMan.Remove(ally);
+        }
+
+        evt.Ally = null;
+    }
+
+    private void Fail(OttoEvent evt, string why)
+    {
+        TellParty(evt, why);
+        var failed = evt.Players.ToList();
+        Clear(evt);
+        _events.Remove(evt);
+        _shard.Post(() =>
+        {
+            foreach (var player in failed.Where(p => p.CharacterEntity != null))
+            {
+                RewardHud.Banner(_shard, player, TextMissionFailed);
+            }
+        }, BannerDelayMs);
+    }
+
+    private void Succeed(OttoEvent evt)
+    {
+        Cleared++;
+        var winners = evt.Players.Where(p => p.CharacterEntity != null && Vector3.Distance(p.CharacterEntity.Position, evt.Center) <= _rewardRange).ToList();
+        var squad = winners.Count > 1;
+        var (ores, _, _) = Resources.ResourceMap.At(_shard, evt.Center);
+        var seconds = MathF.Floor((_shard.CurrentTimeLong - evt.ActivatedAt) / 1000f);
+
+        // The rescued engineer stays a moment before going
+        var ally = evt.Ally;
+        evt.Ally = null;
+        Clear(evt);
+        _events.Remove(evt);
+        if (ally != null)
         {
             _shard.Post(() =>
             {
@@ -591,7 +651,26 @@ public sealed class OttoDirector
                 {
                     _shard.EntityMan.Remove(ally);
                 }
-            }, cleared ? 20_000UL : 5_000UL);
+            }, 20_000UL);
+        }
+
+        foreach (var player in winners)
+        {
+            var items = MissionRewards(evt.Kind, Math.Max(1, (int)player.CharacterEntity.Level), squad, ores, out var xp);
+            foreach (var (sdbId, quantity) in items)
+            {
+                player.Inventory.AddResource(sdbId, quantity);
+                RewardHud.Pickup(player, sdbId, quantity, AeroMessages.GSS.Character.Event.SimulateLootPickup.Type.MissionReward);
+            }
+
+            _shard.Progression.AwardXp(player, xp, uiType: global::GameServer.Systems.Progression.XpRewardUiType.FromMission);
+            Tell(player, $"[ARES] Contrat rempli ! +{xp} XP, " + string.Join(", ", items.Select(i => $"{i.Quantity} {ItemName(i.SdbId)}")));
+
+            // "Mission Complete" once the mission frame is gone, then the mission reward screen ("ARES Job Complete",
+            // everything won, the time) once the banner had its time
+            var winner = player;
+            _shard.Post(() => RewardHud.Banner(_shard, winner, TextMissionComplete), BannerDelayMs);
+            _shard.Post(() => RewardHud.Screen(winner, TextAresJobComplete, items, [(RewardStatNames.Time, seconds), (RewardStatNames.ExperiencePoints, xp)], MissionRewardScreen, xp), BannerDelayMs + 4_000);
         }
     }
 
@@ -634,39 +713,69 @@ public sealed class OttoDirector
         _ => Resources.ResourceMap.OreNames.TryGetValue(sdbId, out var name) ? name : sdbId.ToString(),
     };
 
-    // The points on the map where to go (the client component that shows Crash Down's markers), sent when they moved
-    private void SendMarkers(OttoEvent evt)
-    {
-        var markers = new List<(string Label, Vector3 At)>();
-        switch (evt.Kind)
-        {
-            case OttoEventKind.Ambush:
-                markers.Add(("Embuscade", evt.Hostiles[0].Position));
-                break;
-            case OttoEventKind.Rescue:
-                markers.Add(("Ingénieur de l'Accord", evt.Ally!.Position));
-                break;
-            case OttoEventKind.Defense:
-                markers.Add(("Zone à défendre", evt.Center));
-                break;
-            case OttoEventKind.Recovery:
-                markers.AddRange(evt.Cores.Select(c => ("Noyau de crystite", c.Position)));
-                break;
-        }
+    // ---- Map markers --------------------------------------------------------------------------------------------------
 
-        var key = string.Join(";", markers.Select(m => $"{m.Label}|{MathF.Round(m.At.X / 5f)}|{MathF.Round(m.At.Y / 5f)}"));
-        var list = markers.Select(m => new { label = m.Label, x = MathF.Round(m.At.X, 1), y = MathF.Round(m.At.Y, 1), z = MathF.Round(m.At.Z, 1) }).ToArray();
-        foreach (var player in evt.Players.Where(p => p.CharacterEntity != null))
+    // Each player's points on the map (the client component that shows Crash Down's markers): the posted missions around
+    // them and the details of the one they take part in, sent when they changed
+    private void SendAllMarkers()
+    {
+        foreach (var player in Players())
         {
-            if (evt.MarkersSent.TryGetValue(player.CharacterEntity.EntityId, out var sent) && sent == key)
+            var me = player.CharacterEntity;
+            var markers = new List<(string Label, Vector3 At)>();
+            foreach (var evt in _events)
+            {
+                if (evt.State == OttoEventState.Posted)
+                {
+                    if (Vector3.Distance(evt.Center, me.Position) <= _offerVisibleRange)
+                    {
+                        markers.Add(($"Mission ARES : {KindName(evt.Kind)}", evt.Center));
+                    }
+
+                    continue;
+                }
+
+                if (!evt.Players.Contains(player))
+                {
+                    continue;
+                }
+
+                switch (evt.Kind)
+                {
+                    case OttoEventKind.Ambush:
+                        markers.AddRange(evt.Hostiles.Take(1).Select(h => ("Embuscade", h.Position)));
+                        break;
+                    case OttoEventKind.Rescue when evt.Ally != null:
+                        markers.Add(("Ingénieur de l'Accord", evt.Ally.Position));
+                        break;
+                    case OttoEventKind.Defense:
+                        markers.Add(("Zone à défendre", evt.Center));
+                        break;
+                    case OttoEventKind.Recovery:
+                        markers.AddRange(evt.Cores.Select(c => ("Noyau de crystite", c.Position)));
+                        break;
+                }
+            }
+
+            var key = string.Join(";", markers.Select(m => $"{m.Label}|{MathF.Round(m.At.X / 5f)}|{MathF.Round(m.At.Y / 5f)}"));
+            if (_markersSent.TryGetValue(me.EntityId, out var sent) && sent == key)
             {
                 continue;
             }
 
-            evt.MarkersSent[player.CharacterEntity.EntityId] = key;
+            // Nothing sent yet and nothing to show: leave the client's markers alone (Crash Down's, in its own zone)
+            if (!_markersSent.ContainsKey(me.EntityId) && markers.Count == 0)
+            {
+                continue;
+            }
+
+            _markersSent[me.EntityId] = key;
+            var list = markers.Select(m => new { label = m.Label, x = MathF.Round(m.At.X, 1), y = MathF.Round(m.At.Y, 1), z = MathF.Round(m.At.Z, 1) }).ToArray();
             CraftingService.SendUi(_shard, player, new { r = "markers", list });
         }
     }
+
+    // ---- Helpers ------------------------------------------------------------------------------------------------------
 
     // The creatures of the nearest spawn region and its level, else Aranhas at the player's level
     private (uint[] Monsters, byte Level) AreaMonsters(CharacterEntity me)
@@ -712,22 +821,37 @@ public enum OttoEventKind
     Recovery,
 }
 
-public sealed class OttoEvent(OttoEventKind kind, Vector3 center, ulong start, HashSet<INetworkPlayer> players)
+public enum OttoEventState
+{
+    /// <summary>Waiting at its site for someone to come</summary>
+    Posted,
+
+    /// <summary>Running</summary>
+    Active,
+}
+
+public sealed class OttoEvent(OttoEventKind kind, Vector3 center, ulong postedAt)
 {
     public OttoEventKind Kind { get; } = kind;
 
     public Vector3 Center { get; } = center;
 
-    public ulong Start { get; } = start;
+    public OttoEventState State { get; set; } = OttoEventState.Posted;
 
-    /// <summary>Who takes part: the player it started for and those close to them then</summary>
-    public HashSet<INetworkPlayer> Players { get; } = players;
+    public ulong PostedAt { get; set; } = postedAt;
+
+    public ulong ActivatedAt { get; set; }
+
+    public ulong LastPresence { get; set; }
+
+    /// <summary>Who takes part: those at the site when it started and those who came along</summary>
+    public HashSet<INetworkPlayer> Players { get; } = [];
 
     public OttoArc? Arc { get; set; }
 
     public List<CharacterEntity> Hostiles { get; } = [];
 
-    public CharacterEntity? Ally { get; init; }
+    public CharacterEntity? Ally { get; set; }
 
     public List<CarryableEntity> Cores { get; } = [];
 
@@ -740,6 +864,4 @@ public sealed class OttoEvent(OttoEventKind kind, Vector3 center, ulong start, H
     public ulong NextWave { get; set; }
 
     public ulong LastAnnounce { get; set; } = ulong.MaxValue;
-
-    public Dictionary<ulong, string> MarkersSent { get; } = new();
 }

@@ -20,7 +20,7 @@ public class OttoServerCommand : ServerCommand
                 return;
             case "stop":
                 otto.StopAll();
-                SourceFeedback("Événements d'Otto en cours arrêtés.", context);
+                SourceFeedback("Missions d'Otto arrêtées et retirées.", context);
                 return;
             case "embuscade" or "allie" or "allié" or "secours" or "soutien" or "defense" or "défense" or "zone" or "cristaux" or "recuperation" or "récupération":
                 if (context.SourcePlayer is not INetworkPlayer player || player.CharacterEntity == null)
@@ -32,8 +32,8 @@ public class OttoServerCommand : ServerCommand
                 SourceFeedback(otto.Force(player, action), context);
                 return;
             default:
-                SourceFeedback($"Otto {(OttoDirector.Enabled ? "activé" : "désactivé")} : {otto.Events.Count} événement(s) en cours, {otto.Started} lancé(s), {otto.Cleared} réussi(s) depuis le démarrage. "
-                               + string.Join(", ", otto.Events.Select(e => $"{e.Kind} ({e.Hostiles.Count} ennemis)")), context);
+                SourceFeedback($"Otto {(OttoDirector.Enabled ? "activé" : "désactivé")} : {otto.Events.Count(e => e.State == OttoEventState.Posted)} mission(s) en attente, {otto.Events.Count(e => e.State == OttoEventState.Active)} en cours, {otto.Started} lancée(s), {otto.Cleared} réussie(s) depuis le démarrage. "
+                               + string.Join(", ", otto.Events.Select(e => $"{e.Kind} {(e.State == OttoEventState.Posted ? "en attente" : $"en cours, {e.Players.Count} joueur(s), {e.Hostiles.Count} ennemis")}")), context);
                 return;
         }
     }
