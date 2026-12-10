@@ -42,6 +42,8 @@ public sealed class OttoDirector
     private const float _rewardRange = 100f;
     private const float _busyRange = 150f;              // no second mission close to a running one
     private const uint CrystiteId = 10;
+    private const uint AccordMeritPoint = 80404;
+    private const uint CrystiteResonator = 30412;
 
     // Defense: hold the zone this long, waves meanwhile
     private const float _zoneRadius = 25f;
@@ -556,28 +558,27 @@ public sealed class OttoDirector
         if (cleared)
         {
             Cleared++;
-            foreach (var player in evt.Players.Where(p => p.CharacterEntity != null && Vector3.Distance(p.CharacterEntity.Position, evt.Center) <= _rewardRange))
+            var winners = evt.Players.Where(p => p.CharacterEntity != null && Vector3.Distance(p.CharacterEntity.Position, evt.Center) <= _rewardRange).ToList();
+            var squad = winners.Count > 1;
+            var (ores, _, _) = Resources.ResourceMap.At(_shard, evt.Center);
+            var seconds = MathF.Floor((_shard.CurrentTimeLong - evt.Start) / 1000f);
+            foreach (var player in winners)
             {
-                var level = Math.Max(1, (int)player.CharacterEntity.Level);
-                var crystite = (uint)(evt.Kind switch
+                var items = MissionRewards(evt.Kind, Math.Max(1, (int)player.CharacterEntity.Level), squad, ores, out var xp);
+                foreach (var (sdbId, quantity) in items)
                 {
-                    OttoEventKind.Ambush => 20 + (4 * level),
-                    OttoEventKind.Rescue => 40 + (6 * level),
-                    _ => 30 + (5 * level),
-                });
-                var xp = (uint)(150 + (25 * level));
-                player.Inventory.AddResource(CrystiteId, crystite);
-                Tell(player, $"[ARES] Contrat rempli ! (+{crystite} Crystite, +{xp} XP)");
+                    player.Inventory.AddResource(sdbId, quantity);
+                    RewardHud.Pickup(player, sdbId, quantity, AeroMessages.GSS.Character.Event.SimulateLootPickup.Type.MissionReward);
+                }
 
-                // "Mission Complete" in the middle of the screen, the XP popup of a mission, the game's mission reward
-                // screen ("ARES Job Complete", the Crystite and XP won, the time it took) and the Crystite flying to the HUD
-                // The banner once the mission frame is gone, then the reward screen once the banner had its time
-                var seconds = MathF.Floor((_shard.CurrentTimeLong - evt.Start) / 1000f);
-                var winner = player;
                 _shard.Progression.AwardXp(player, xp, uiType: global::GameServer.Systems.Progression.XpRewardUiType.FromMission);
-                RewardHud.Pickup(player, CrystiteId, crystite, AeroMessages.GSS.Character.Event.SimulateLootPickup.Type.MissionReward);
+                Tell(player, $"[ARES] Contrat rempli ! +{xp} XP, " + string.Join(", ", items.Select(i => $"{i.Quantity} {ItemName(i.SdbId)}")));
+
+                // "Mission Complete" once the mission frame is gone, then the mission reward screen ("ARES Job Complete",
+                // everything won, the time) once the banner had its time
+                var winner = player;
                 _shard.Post(() => RewardHud.Banner(_shard, winner, TextMissionComplete), BannerDelayMs);
-                _shard.Post(() => RewardHud.Screen(winner, TextAresJobComplete, [(CrystiteId, crystite)], [(RewardStatNames.Time, seconds), (RewardStatNames.ExperiencePoints, xp)], MissionRewardScreen, xp), BannerDelayMs + 4_000);
+                _shard.Post(() => RewardHud.Screen(winner, TextAresJobComplete, items, [(RewardStatNames.Time, seconds), (RewardStatNames.ExperiencePoints, xp)], MissionRewardScreen, xp), BannerDelayMs + 4_000);
             }
         }
 
@@ -593,6 +594,45 @@ public sealed class OttoDirector
             }, cleared ? 20_000UL : 5_000UL);
         }
     }
+
+    // What an ARES mission paid in 1.x (the FireFall wiki, New Eden): a solo one about 3,500 XP, 150 Crystite, 250 raw
+    // resources, 1-2 Accord Merit Points and 0-2 Crystite Resonators; a squad one 6,000-10,000 XP, 250 Crystite and 400
+    // resources. Higher levels get a little more, an ambush (the shortest) a little less. The raw resources are the ores
+    // of the ground there, in their shares.
+    private List<(uint SdbId, uint Quantity)> MissionRewards(OttoEventKind kind, int level, bool squad, List<(uint Ore, float Share)> ores, out uint xp)
+    {
+        var scale = kind == OttoEventKind.Ambush ? 0.8f : 1f;
+        var levelBonus = 1f + (Math.Clamp(level, 1, 45) / 45f);       // x1 at level 1, x2 at 45
+        xp = (uint)(MathF.Min(squad ? 10_000f : 6_000f, (squad ? 6_000f : 3_500f) * levelBonus * scale) + _random.Next(0, 300));
+        var crystite = (uint)((squad ? 250f : 150f) * levelBonus * scale);
+        var raw = (squad ? 400f : 250f) * levelBonus * scale;
+        var items = new List<(uint SdbId, uint Quantity)> { (CrystiteId, crystite) };
+        foreach (var (ore, share) in ores)
+        {
+            var amount = (uint)MathF.Round(raw * share);
+            if (amount > 0)
+            {
+                items.Add((ore, amount));
+            }
+        }
+
+        items.Add((AccordMeritPoint, (uint)_random.Next(1, 3)));
+        var resonators = (uint)_random.Next(0, 3);
+        if (resonators > 0)
+        {
+            items.Add((CrystiteResonator, resonators));
+        }
+
+        return items;
+    }
+
+    private static string ItemName(uint sdbId) => sdbId switch
+    {
+        CrystiteId => "Crystite",
+        AccordMeritPoint => "Accord Merit Point",
+        CrystiteResonator => "Crystite Resonator",
+        _ => Resources.ResourceMap.OreNames.TryGetValue(sdbId, out var name) ? name : sdbId.ToString(),
+    };
 
     // The points on the map where to go (the client component that shows Crash Down's markers), sent when they moved
     private void SendMarkers(OttoEvent evt)
