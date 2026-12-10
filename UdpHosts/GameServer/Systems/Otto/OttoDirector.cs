@@ -63,6 +63,7 @@ public sealed class OttoDirector
     private const uint TextMissionComplete = 10292;     // "Mission Complete"
     private const uint TextMissionFailed = 128679;      // "Mission Failed"
     private const byte MissionRewardScreen = 2;         // dbcharacter::RewardScreenType "Mission"
+    private const ulong BannerDelayMs = 1500;
 
     // Accord engineers, for "Defend the Accord Engineer"
     private static readonly uint[] _engineers = [288, 316, 319, 1481];
@@ -349,10 +350,15 @@ public sealed class OttoDirector
         var guid = _shard.GetNextGuid((byte)Controller.Encounter);
         evt.Arc = new OttoArc(_shard, guid, evt.Players, activity, healthOf != null ? new CharacterEntityHealth(healthOf.AeroEntityId) : null);
         _shard.EncounterMan.Add(guid, evt.Arc);
-        foreach (var player in evt.Players)
+        // A moment later: the client drops a banner that arrives together with the mission frame
+        var starting = evt.Players.ToList();
+        _shard.Post(() =>
         {
-            RewardHud.Banner(_shard, player, TextAresMission, 4);
-        }
+            foreach (var player in starting.Where(p => p.CharacterEntity != null))
+            {
+                RewardHud.Banner(_shard, player, TextAresMission, 5);
+            }
+        }, BannerDelayMs);
 
         _events.Add(evt);
         Started++;
@@ -537,10 +543,14 @@ public sealed class OttoDirector
 
         if (!cleared)
         {
-            foreach (var player in evt.Players.Where(p => p.CharacterEntity != null))
+            var failed = evt.Players.Where(p => p.CharacterEntity != null).ToList();
+            _shard.Post(() =>
             {
-                RewardHud.Banner(_shard, player, TextMissionFailed);
-            }
+                foreach (var player in failed.Where(p => p.CharacterEntity != null))
+                {
+                    RewardHud.Banner(_shard, player, TextMissionFailed);
+                }
+            }, BannerDelayMs);
         }
 
         if (cleared)
@@ -561,10 +571,13 @@ public sealed class OttoDirector
 
                 // "Mission Complete" in the middle of the screen, the XP popup of a mission, the game's mission reward
                 // screen ("ARES Job Complete", the Crystite and XP won, the time it took) and the Crystite flying to the HUD
-                RewardHud.Banner(_shard, player, TextMissionComplete);
+                // The banner once the mission frame is gone, then the reward screen once the banner had its time
+                var seconds = MathF.Floor((_shard.CurrentTimeLong - evt.Start) / 1000f);
+                var winner = player;
                 _shard.Progression.AwardXp(player, xp, uiType: global::GameServer.Systems.Progression.XpRewardUiType.FromMission);
-                RewardHud.Screen(player, TextAresJobComplete, [(CrystiteId, crystite)], [(RewardStatNames.Time, MathF.Floor((_shard.CurrentTimeLong - evt.Start) / 1000f)), (RewardStatNames.ExperiencePoints, xp)], MissionRewardScreen, xp);
                 RewardHud.Pickup(player, CrystiteId, crystite, AeroMessages.GSS.Character.Event.SimulateLootPickup.Type.MissionReward);
+                _shard.Post(() => RewardHud.Banner(_shard, winner, TextMissionComplete), BannerDelayMs);
+                _shard.Post(() => RewardHud.Screen(winner, TextAresJobComplete, [(CrystiteId, crystite)], [(RewardStatNames.Time, seconds), (RewardStatNames.ExperiencePoints, xp)], MissionRewardScreen, xp), BannerDelayMs + 4_000);
             }
         }
 
