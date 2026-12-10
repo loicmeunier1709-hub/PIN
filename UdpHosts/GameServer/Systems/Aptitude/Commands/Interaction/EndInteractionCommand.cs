@@ -75,6 +75,12 @@ public class EndInteractionCommand : ICommand
             character.OpenVendor(interactionEntity.Interaction.VendorId, interactionEntity.AeroEntityId.Backing);
         }
 
+        // An authorization terminal opens the shutter door next to it (the live servers did it from mission scripts)
+        if (interactionEntity is DeployableEntity terminal && interactionEntity.Interaction.CompletedAbilityId == global::GameServer.Systems.Doors.ShutterDoors.UnlockedAbility)
+        {
+            global::GameServer.Systems.Doors.ShutterDoors.OpenNear(context.Shard, terminal);
+        }
+
         var abilityId = interactionEntity.Interaction.CompletedAbilityId;
         if (abilityId != 0)
         {
