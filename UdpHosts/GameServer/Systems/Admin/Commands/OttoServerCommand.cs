@@ -45,6 +45,11 @@ public class OttoServerCommand : ServerCommand
                 SourceFeedback(otto.Force(player, action), context);
                 return;
             default:
+                if (context.SourcePlayer is INetworkPlayer asker && asker.CharacterEntity != null)
+                {
+                    SourceFeedback(otto.StatusFor(asker), context);
+                }
+
                 SourceFeedback($"Otto {(OttoDirector.Enabled ? "activé" : "désactivé")} : {otto.Events.Count(e => e.State == OttoEventState.Posted)} mission(s) en attente, {otto.Events.Count(e => e.State == OttoEventState.Active)} en cours, {otto.Started} lancée(s), {otto.Cleared} réussie(s) depuis le démarrage. "
                                + string.Join(", ", otto.Events.Select(e => $"{e.Kind} {(e.State == OttoEventState.Posted ? "en attente" : $"en cours, {e.Players.Count} joueur(s), {e.Hostiles.Count} ennemis")}")), context);
                 return;

@@ -175,6 +175,41 @@ public sealed class OttoDirector
         }
     }
 
+    /// <summary>Why a player gets no mission now, or when the next one may come (the otto command)</summary>
+    public string StatusFor(INetworkPlayer player)
+    {
+        var me = player.CharacterEntity;
+        var now = _shard.CurrentTimeLong;
+        if (!global::GameServer.Data.Zone.OpenWorldZones.Contains(_shard.ZoneId))
+        {
+            return "Pas de mission ARES dans cette zone (seulement New Eden, Sertao et Devil's Tusk).";
+        }
+
+        if (!Enabled)
+        {
+            return "Otto est désactivé (\\otto on pour le rallumer).";
+        }
+
+        if (InTown(me.Position, _townRadius))
+        {
+            return $"Tu es en ville ou dans un avant-poste : Otto ne propose rien à moins de {_townRadius:0} m. Sors-en pour recevoir des missions.";
+        }
+
+        if (me.IsInCombat())
+        {
+            return "Tu es en combat : Otto attend que ce soit fini.";
+        }
+
+        if (_events.FirstOrDefault(e => e.Players.Contains(player) || Vector3.Distance(e.Center, me.Position) < _offerVisibleRange) is { } near)
+        {
+            return $"Une mission t'attend déjà : {KindName(near.Kind)}, {Direction(me.Position, near.Center)} à {Vector3.Distance(me.Position, near.Center):0} m ({(near.State == OttoEventState.Posted ? "en attente" : "en cours")}).";
+        }
+
+        return _nextOfferAt.TryGetValue(me.EntityId, out var at) && at > now
+            ? $"Prochaine proposition possible dans {(at - now) / 1000} s (une chance sur deux à chaque essai)."
+            : "Otto peut te proposer une mission d'un instant à l'autre.";
+    }
+
     /// <summary>Posts a mission right next to the player (the otto command), it starts as soon as they're at its site</summary>
     public string Force(INetworkPlayer player, string kind)
     {
