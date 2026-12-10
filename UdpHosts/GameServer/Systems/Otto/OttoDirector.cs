@@ -7,6 +7,8 @@ using System.Threading;
 using AeroMessages.Common;
 using GameServer.Entities.Carryable;
 using GameServer.Entities.Character;
+using GameServer.Entities.Deployable;
+using GameServer.Entities;
 using GameServer.Enums;
 using GameServer.Systems.Crafting;
 using GameServer.Systems.Encounters;
@@ -37,6 +39,8 @@ public sealed class OttoDirector
     private const ulong _nextOfferMinMs = 240_000;      // between two missions posted for one player
     private const ulong _nextOfferMaxMs = 480_000;
     private const double _offerChance = 0.5;            // when the time comes, else it tries again a minute later
+    private const double _idleOfferChance = 0.85;       // for a player who did nothing for a while
+    private const ulong _idleMs = 180_000;              // no fight and no mission this long: idle, the next one comes sooner
     private const ulong _retryMs = 60_000;
     private const ulong _offerLifetimeMs = 600_000;     // a posted mission nobody went to goes away
     private const float _offerVisibleRange = 500f;      // players this close see a posted mission on the map
@@ -45,6 +49,7 @@ public sealed class OttoDirector
     private const ulong _absenceMs = 30_000;            // ... or it goes back to waiting
     private const float _joinRange = 60f;               // players this close to a started mission join it
     private const float _rewardRange = 100f;
+    private const ulong _guideMs = 300_000;             // the assistant's waypoint stays this long, or until reached
     private const float _busyRange = 200f;              // no second mission close to another one
     private const uint CrystiteId = 10;
     private const uint AccordMeritPoint = 80404;
@@ -93,7 +98,14 @@ public sealed class OttoDirector
     private readonly Dictionary<ulong, ulong> _nextOfferAt = new();     // character id -> time
     private readonly Dictionary<ulong, string> _markersSent = new();    // character id -> markers last sent
     private readonly List<OttoEvent> _events = [];
+    private readonly Dictionary<ulong, ulong> _lastBusy = new();           // character id -> last time in combat or a mission
+    private readonly Dictionary<ulong, (string Label, Vector3 At, ulong Until)> _guides = new();   // the assistant's waypoints
     private ulong _lastTick;
+
+    // What each player does with the missions posted for them, by kind: offered, ignored, joined, completed. Kept for the
+    // life of the server (all zones), so the kinds a player goes for come more often and the ones they leave come less.
+    private static readonly Dictionary<ulong, int[,]> _preferences = new();
+    private const int Offered = 0, Ignored = 1, Joined = 2, Completed = 3;
 
     public OttoDirector(Shard shard)
     {
@@ -198,27 +210,35 @@ public sealed class OttoDirector
         foreach (var player in Players())
         {
             var character = player.CharacterEntity;
+
+            // Pacing: someone fighting or in a mission is busy, someone idle for a while gets one sooner and more surely
+            if (character.IsInCombat() || _events.Any(e => e.State == OttoEventState.Active && e.Players.Contains(player)))
+            {
+                _lastBusy[character.EntityId] = now;
+            }
+
+            var idle = now - _lastBusy.GetValueOrDefault(character.EntityId, now) > _idleMs;
             if (!_nextOfferAt.TryGetValue(character.EntityId, out var at))
             {
                 _nextOfferAt[character.EntityId] = now + RandomMs(_firstOfferMinMs, _firstOfferMaxMs);
                 continue;
             }
 
-            if (now < at)
+            if (now < at && !(idle && now + (_nextOfferMinMs / 2) > at))
             {
                 continue;
             }
 
             // Not in towns, not while one is already waiting for them close by
-            if (!character.IsAlive || character.IsAttached || InTown(character.Position, _townRadius)
+            if (!character.IsAlive || character.IsAttached || character.IsInCombat() || InTown(character.Position, _townRadius)
                 || _events.Any(e => e.Players.Contains(player) || Vector3.Distance(e.Center, character.Position) < _offerVisibleRange)
-                || _random.NextDouble() > _offerChance)
+                || _random.NextDouble() > (idle ? _idleOfferChance : _offerChance))
             {
                 _nextOfferAt[character.EntityId] = now + _retryMs;
                 continue;
             }
 
-            var posted = Post((OttoEventKind)_random.Next(4), player, now, 80f, 160f) != null;
+            var posted = Post(PickKind(character.EntityId), player, now, 80f, 160f) != null;
             _nextOfferAt[character.EntityId] = now + (posted ? RandomMs(_nextOfferMinMs, _nextOfferMaxMs) : _retryMs);
         }
     }
@@ -233,8 +253,9 @@ public sealed class OttoDirector
             return null;
         }
 
-        var evt = new OttoEvent(kind, site, now);
+        var evt = new OttoEvent(kind, site, now) { OfferedTo = me.EntityId };
         _events.Add(evt);
+        Count(me.EntityId, kind, Offered);
         foreach (var other in PlayersNear(site, _offerVisibleRange))
         {
             var from = other.CharacterEntity.Position;
@@ -273,6 +294,10 @@ public sealed class OttoDirector
         if (now - evt.PostedAt > _offerLifetimeMs)
         {
             _events.Remove(evt);
+            if (!evt.EverJoined)
+            {
+                Count(evt.OfferedTo, evt.Kind, Ignored);
+            }
         }
     }
 
@@ -303,6 +328,12 @@ public sealed class OttoDirector
         }
 
         evt.State = OttoEventState.Active;
+        evt.EverJoined = true;
+        foreach (var player in evt.Players)
+        {
+            Count(player.CharacterEntity.EntityId, evt.Kind, Joined);
+        }
+
         evt.ActivatedAt = now;
         evt.LastPresence = now;
         ShowFrame(evt);
@@ -450,6 +481,7 @@ public sealed class OttoDirector
             foreach (var player in newcomers)
             {
                 evt.Players.Add(player);
+                Count(player.CharacterEntity.EntityId, evt.Kind, Joined);
                 Tell(player, "[ARES] Tu rejoins la mission en cours. " + Briefing(evt).Replace("[ARES] ", string.Empty));
             }
 
@@ -656,6 +688,7 @@ public sealed class OttoDirector
 
         foreach (var player in winners)
         {
+            Count(player.CharacterEntity.EntityId, evt.Kind, Completed);
             var items = MissionRewards(evt.Kind, Math.Max(1, (int)player.CharacterEntity.Level), squad, ores, out var xp);
             foreach (var (sdbId, quantity) in items)
             {
@@ -713,6 +746,109 @@ public sealed class OttoDirector
         _ => Resources.ResourceMap.OreNames.TryGetValue(sdbId, out var name) ? name : sdbId.ToString(),
     };
 
+    // ---- Preferences --------------------------------------------------------------------------------------------------
+
+    private static void Count(ulong characterId, OttoEventKind kind, int stat)
+    {
+        lock (_preferences)
+        {
+            if (!_preferences.TryGetValue(characterId, out var stats))
+            {
+                stats = new int[4, 4];
+                _preferences[characterId] = stats;
+            }
+
+            stats[(int)kind, stat]++;
+        }
+    }
+
+    // The kinds a player joins and finishes weigh more, the ones they leave waiting weigh less, none ever disappears
+    private OttoEventKind PickKind(ulong characterId)
+    {
+        var weights = new float[4];
+        lock (_preferences)
+        {
+            _preferences.TryGetValue(characterId, out var stats);
+            for (var k = 0; k < 4; k++)
+            {
+                weights[k] = stats == null ? 1f : MathF.Max(0.25f, (1f + stats[k, Joined] + (2f * stats[k, Completed])) / (1f + (1.5f * stats[k, Ignored])));
+            }
+        }
+
+        var roll = (float)_random.NextDouble() * weights.Sum();
+        for (var k = 0; k < 4; k++)
+        {
+            roll -= weights[k];
+            if (roll <= 0f)
+            {
+                return (OttoEventKind)k;
+            }
+        }
+
+        return OttoEventKind.Ambush;
+    }
+
+    /// <summary>What a player did with the missions, for the otto command</summary>
+    public static string PreferencesOf(ulong characterId)
+    {
+        lock (_preferences)
+        {
+            if (!_preferences.TryGetValue(characterId, out var stats))
+            {
+                return "Otto ne te connaît pas encore : aucune mission proposée.";
+            }
+
+            return string.Join(" | ", Enumerable.Range(0, 4).Select(k =>
+                $"{KindName((OttoEventKind)k)} : {stats[k, Offered]} proposée(s), {stats[k, Ignored]} ignorée(s), {stats[k, Joined]} rejointe(s), {stats[k, Completed]} réussie(s)"));
+        }
+    }
+
+    // ---- Assistant ----------------------------------------------------------------------------------------------------
+
+    // What a player can ask for: the words, the label of the waypoint and how to tell such a place
+    private static readonly (string[] Words, string Label, Func<IEntity, bool> Is)[] _places =
+    [
+        (["garage"], "Garage de battleframe", e => e is DeployableEntity { Type: 44 }),
+        (["station", "battleframe"], "Station de battleframe", e => e is DeployableEntity { Type: 1 or 167 or 395 }),
+        (["planeur", "glider", "pad"], "Glider Pad", e => e is DeployableEntity { Type: 372 or 3677 }),
+        (["imprimante", "printer", "fabrication", "craft"], "Imprimante moléculaire", e => e is DeployableEntity { Type: 446 }),
+        (["marche", "marché", "market"], "Terminal du marché", e => e is DeployableEntity { Type: 1249 }),
+        (["teleportal", "teleporteur", "téléporteur"], "Téléportail", e => e is DeployableEntity { Type: 3689 }),
+        (["apparence", "newyou", "coiffeur"], "New You", e => e is DeployableEntity { Type: 676 }),
+        (["tour", "watchtower"], "Tour de guet", e => e is DeployableEntity { Type: 799 }),
+        (["marchand", "vendeur", "boutique", "shop"], "Marchand", e => e is CharacterEntity { Interaction.Type: InteractionType.Vendor }),
+    ];
+
+    public static string PlaceWords => string.Join(", ", _places.Select(p => p.Words[0])) + ", mission";
+
+    /// <summary>The nearest place of a kind: a waypoint on the map and its direction in the chat (the otto command)</summary>
+    public string Find(INetworkPlayer player, string what)
+    {
+        var me = player.CharacterEntity;
+        var word = what.ToLowerInvariant();
+        if (word is "mission" or "missions")
+        {
+            var mission = _events.Where(e => e.State == OttoEventState.Posted || e.Players.Contains(player)).OrderBy(e => Vector3.Distance(e.Center, me.Position)).FirstOrDefault();
+            return mission == null ? "Aucune mission ARES dans le coin pour l'instant." : Guide(player, $"Mission ARES : {KindName(mission.Kind)}", mission.Center);
+        }
+
+        var place = _places.FirstOrDefault(p => p.Words.Any(w => word.StartsWith(w, StringComparison.Ordinal)));
+        if (place.Words == null)
+        {
+            return $"Je ne connais pas « {what} ». Essaie : {PlaceWords}.";
+        }
+
+        var nearest = _shard.Entities.Values.Where(e => e != me && place.Is(e)).OrderBy(e => Vector3.DistanceSquared(e.Position, me.Position)).FirstOrDefault();
+        return nearest == null ? $"Pas de {place.Label.ToLowerInvariant()} dans cette zone." : Guide(player, place.Label, nearest.Position);
+    }
+
+    private string Guide(INetworkPlayer player, string label, Vector3 at)
+    {
+        var me = player.CharacterEntity;
+        _guides[me.EntityId] = (label, at, _shard.CurrentTimeLong + _guideMs);
+        return $"{label} : {Direction(me.Position, at)}, à {Vector3.Distance(me.Position, at):0} m. Un point est posé sur ta carte.";
+    }
+
     // ---- Map markers --------------------------------------------------------------------------------------------------
 
     // Each player's points on the map (the client component that shows Crash Down's markers): the posted missions around
@@ -723,6 +859,18 @@ public sealed class OttoDirector
         {
             var me = player.CharacterEntity;
             var markers = new List<(string Label, Vector3 At)>();
+            if (_guides.TryGetValue(me.EntityId, out var guide))
+            {
+                if (_shard.CurrentTimeLong > guide.Until || Vector3.Distance(me.Position, guide.At) < 12f)
+                {
+                    _guides.Remove(me.EntityId);
+                }
+                else
+                {
+                    markers.Add((guide.Label, guide.At));
+                }
+            }
+
             foreach (var evt in _events)
             {
                 if (evt.State == OttoEventState.Posted)
@@ -841,6 +989,12 @@ public sealed class OttoEvent(OttoEventKind kind, Vector3 center, ulong postedAt
     public ulong PostedAt { get; set; } = postedAt;
 
     public ulong ActivatedAt { get; set; }
+
+    /// <summary>The player it was posted for</summary>
+    public ulong OfferedTo { get; init; }
+
+    /// <summary>Somebody started it at least once</summary>
+    public bool EverJoined { get; set; }
 
     public ulong LastPresence { get; set; }
 

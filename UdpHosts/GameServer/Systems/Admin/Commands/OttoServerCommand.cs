@@ -5,7 +5,7 @@ using GameServer.Systems.Otto;
 namespace GameServer.Systems.Admin.Commands;
 
 /// <summary>Otto, the activity director: on/off, its state, or an event right now near you for testing</summary>
-[ServerCommand("Otto, missions ARES aléatoires : otto | otto on|off | otto embuscade|allie|defense|cristaux | otto stop", "otto [on|off|embuscade|allie|defense|cristaux|stop]", "otto")]
+[ServerCommand("Otto, missions ARES et assistant : otto | otto on|off | otto embuscade|allie|defense|cristaux | otto stop | otto trouve <garage|station|marchand|...> | otto prefs", "otto [on|off|embuscade|allie|defense|cristaux|stop|trouve <lieu>|prefs]", "otto")]
 public class OttoServerCommand : ServerCommand
 {
     public override void Execute(string[] parameters, ServerCommandContext context)
@@ -17,6 +17,18 @@ public class OttoServerCommand : ServerCommand
             case "on" or "off":
                 OttoDirector.Enabled = action == "on";
                 SourceFeedback($"Otto {(OttoDirector.Enabled ? "activé" : "désactivé")}.", context);
+                return;
+            case "trouve" or "cherche" or "ou" or "où" or "find":
+                if (context.SourcePlayer is not INetworkPlayer seeker || seeker.CharacterEntity == null)
+                {
+                    SourceFeedback("Il faut un personnage en jeu.", context);
+                    return;
+                }
+
+                SourceFeedback(parameters.Length > 1 ? otto.Find(seeker, string.Join(' ', parameters.Skip(1))) : $"Que cherches-tu ? {OttoDirector.PlaceWords}", context);
+                return;
+            case "prefs" or "preferences" or "préférences":
+                SourceFeedback(context.SourcePlayer?.CharacterEntity is { } who ? OttoDirector.PreferencesOf(who.EntityId) : "Il faut un personnage en jeu.", context);
                 return;
             case "stop":
                 otto.StopAll();
