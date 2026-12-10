@@ -65,7 +65,26 @@ public sealed class OttoDirector
     private const uint CrystiteCoreCarryable = 30;      // "Crystite Core"
     private const int _coresNeeded = 5;
 
+    // Data pad and payload: carried to an arcporting pylon
+    private const uint ArcportingPylon = 721;           // "Arcporting Pylon"
+    private const uint DatapadCarryable = 26;           // "Accord Datapad"
+    private const uint SuppliesCarryable = 205;         // "Box of Supplies"
+    private const int _payloadNeeded = 3;
+    private const float _deliverRadius = 6f;
+
+    // Manhunt: a chief of the area's creatures, tougher, with its guards
+    private const int _chiefHealthFactor = 6;
+    private const byte _chiefExtraLevels = 3;
+
+    // 1.x: now and then an extra boss joins a mission (the wiki: Giant Aranha, Crystite Aranha, Giant Nautilus, Toxic
+    // Land Shark; the two Aranhas here, the others belong to the water)
+    private static readonly uint[] _surpriseBosses = [2346, 2406];
+    private const double _surpriseBossChance = 0.15;
+
     // Objective texts of the game (dblocalization::LocalizedText)
+    private const uint TextRetrieveDatapads = 416111;   // "Retrieve Datapads"
+    private const uint TextRetrieveShipment = 123546;   // "Retrieve the shipment"
+    private const uint TextEliminateTarget = 181469;    // "Eliminate the target."
     private const uint TextAmbush = 473334;             // "Ambush! - Defeat all enemies"
     private const uint TextProtectEngineer = 214712;    // "Defend the Accord Engineer"
     private const uint TextDefendZone = 201941;         // "Defend Zone"
@@ -106,6 +125,7 @@ public sealed class OttoDirector
     // life of the server (all zones), so the kinds a player goes for come more often and the ones they leave come less.
     private static readonly Dictionary<ulong, int[,]> _preferences = new();
     private const int Offered = 0, Ignored = 1, Joined = 2, Completed = 3;
+    private const int KindCount = 7;
 
     public OttoDirector(Shard shard)
     {
@@ -163,6 +183,9 @@ public sealed class OttoDirector
             "allie" or "allié" or "secours" or "soutien" => OttoEventKind.Rescue,
             "defense" or "défense" or "zone" => OttoEventKind.Defense,
             "recuperation" or "récupération" or "cristaux" => OttoEventKind.Recovery,
+            "donnees" or "données" or "tablette" or "datapad" => OttoEventKind.DataPad,
+            "cargaison" or "caisses" or "payload" => OttoEventKind.Payload,
+            "chasse" or "chef" or "manhunt" => OttoEventKind.Manhunt,
             _ => OttoEventKind.Ambush,
         };
         return Post(which, player, _shard.CurrentTimeLong, 30f, 50f) is { } evt
@@ -271,6 +294,9 @@ public sealed class OttoDirector
         OttoEventKind.Ambush => "Élimination de menace",
         OttoEventKind.Rescue => "Défendre l'ingénieur de l'Accord",
         OttoEventKind.Defense => "Défendre la zone",
+        OttoEventKind.DataPad => "Récupération de données",
+        OttoEventKind.Payload => "Récupération de cargaison",
+        OttoEventKind.Manhunt => "Chasse à l'homme",
         _ => "Récupérer les cristaux",
     };
 
@@ -318,6 +344,9 @@ public sealed class OttoDirector
             OttoEventKind.Rescue => ActivateRescue(evt, monsters, level),
             OttoEventKind.Defense => ActivateDefense(evt, now),
             OttoEventKind.Recovery => ActivateRecovery(evt, monsters, level),
+            OttoEventKind.DataPad => ActivateDelivery(evt, monsters, level, DatapadCarryable, 1),
+            OttoEventKind.Payload => ActivateDelivery(evt, monsters, level, SuppliesCarryable, _payloadNeeded),
+            OttoEventKind.Manhunt => ActivateManhunt(evt, monsters, level),
             _ => ActivateAmbush(evt, monsters, level, first),
         };
         if (!ok)
@@ -325,6 +354,15 @@ public sealed class OttoDirector
             Clear(evt);
             _events.Remove(evt);
             return;
+        }
+
+        // Now and then an extra boss joins, after the players
+        if (evt.Kind is OttoEventKind.Ambush or OttoEventKind.Defense or OttoEventKind.Manhunt && _random.NextDouble() < _surpriseBossChance)
+        {
+            if (SpawnPack(evt, _surpriseBosses, (byte)Math.Min(50, level + 2), 1, evt.Center, 30f, 45f, (float)(_random.NextDouble() * MathF.Tau), first, evt.Center, false) > 0)
+            {
+                evt.SurpriseBoss = true;
+            }
         }
 
         evt.State = OttoEventState.Active;
@@ -351,8 +389,11 @@ public sealed class OttoDirector
         OttoEventKind.Ambush => "[ARES] Embuscade ! Élimine toutes les créatures.",
         OttoEventKind.Rescue => "[ARES] L'ingénieur de l'Accord est attaqué : garde-le en vie et élimine les assaillants.",
         OttoEventKind.Defense => $"[ARES] Tiens la zone {_defendMs / 60000.0:0.#} minutes, reste à moins de {_zoneRadius:0} m du centre.",
+        OttoEventKind.DataPad => "[ARES] Récupère la tablette de données (touche E) et apporte-la au pylône d'arcportage.",
+        OttoEventKind.Payload => $"[ARES] Apporte les {_payloadNeeded} caisses de ravitaillement au pylône d'arcportage (touche E pour les porter).",
+        OttoEventKind.Manhunt => "[ARES] Un chef de meute est repéré : traverse sa garde et élimine-le.",
         _ => $"[ARES] Ramasse {_coresNeeded} noyaux de crystite (touche E). Des créatures les gardent.",
-    };
+    } + (evt.SurpriseBoss ? " Attention : une créature géante approche !" : string.Empty);
 
     // A pack of the area: `count` creatures around `around`, after `target` (a character) and heading to `goal`
     private int SpawnPack(OttoEvent evt, uint[] monsters, byte level, int count, Vector3 around, float min, float max, float side, CharacterEntity? target, Vector3 goal, bool fightsNpcs)
@@ -452,9 +493,12 @@ public sealed class OttoDirector
             OttoEventKind.Rescue => TextProtectEngineer,
             OttoEventKind.Defense => TextDefendZone,
             OttoEventKind.Recovery => TextRetrieveCrystals,
+            OttoEventKind.DataPad => TextRetrieveDatapads,
+            OttoEventKind.Payload => TextRetrieveShipment,
+            OttoEventKind.Manhunt => TextEliminateTarget,
             _ => TextAmbush,
         };
-        evt.Arc = new OttoArc(_shard, guid, evt.Players, activity, evt.Ally != null ? new CharacterEntityHealth(evt.Ally.AeroEntityId) : null);
+        evt.Arc = new OttoArc(_shard, guid, evt.Players, activity, (evt.Ally ?? evt.Chief) is { } shown ? new CharacterEntityHealth(shown.AeroEntityId) : null);
         _shard.EncounterMan.Add(guid, evt.Arc);
 
         var banner = (bannerFor ?? evt.Players).ToList();
@@ -539,6 +583,28 @@ public sealed class OttoDirector
                 UpdateDefense(evt, now);
                 break;
 
+            case OttoEventKind.DataPad:
+            case OttoEventKind.Payload:
+                UpdateDelivery(evt);
+                if (evt.Delivered >= evt.Needed)
+                {
+                    Succeed(evt);
+                }
+                else if (evt.Cores.Count + evt.Delivered < evt.Needed)
+                {
+                    Fail(evt, "[ARES] La cargaison est perdue. Mission échouée.");
+                }
+
+                break;
+
+            case OttoEventKind.Manhunt:
+                if (evt.Chief == null || !evt.Chief.IsAlive || !_shard.Entities.ContainsKey(evt.Chief.EntityId))
+                {
+                    Succeed(evt);
+                }
+
+                break;
+
             case OttoEventKind.Recovery:
                 UpdateRecovery(evt);
                 if (evt.Collected >= _coresNeeded)
@@ -615,6 +681,84 @@ public sealed class OttoDirector
         }
     }
 
+    // Something to carry (a data pad, supply boxes) near the site, guarded, and an arcporting pylon farther off to bring it to
+    private bool ActivateDelivery(OttoEvent evt, uint[] monsters, byte level, uint carryable, int needed)
+    {
+        var side = (float)(_random.NextDouble() * MathF.Tau);
+        if (Spot(evt.Center, 45f, 70f, side, 1.5f) is not { } pylonAt)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < needed; i++)
+        {
+            if (Spot(evt.Center, 2f, 10f, side + MathF.PI + (i * 1.3f), 0.5f) is { } spot)
+            {
+                evt.Cores.Add(_shard.EntityMan.SpawnCarryable(carryable, spot + new Vector3(0, 0, 0.3f)));
+            }
+        }
+
+        if (evt.Cores.Count < needed)
+        {
+            return false;
+        }
+
+        evt.Pylon = _shard.EntityMan.SpawnDeployable(ArcportingPylon, pylonAt, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, side));
+        evt.Needed = needed;
+        SpawnPack(evt, monsters, level, 3 + _random.Next(0, 2) + (evt.Players.Count - 1), evt.Center, 6f, 15f, side + MathF.PI, null, evt.Center, false);
+        return true;
+    }
+
+    // A carried item brought to the pylon counts and goes away
+    private void UpdateDelivery(OttoEvent evt)
+    {
+        foreach (var item in evt.Cores.ToList())
+        {
+            if (!_shard.Entities.ContainsKey(item.EntityId))
+            {
+                evt.Cores.Remove(item);
+                continue;
+            }
+
+            if (item.Carrier is not CharacterEntity carrier || evt.Pylon == null || Vector3.Distance(carrier.Position, evt.Pylon.Position) > _deliverRadius)
+            {
+                continue;
+            }
+
+            _shard.Carryables.Drop(carrier);
+            evt.Cores.Remove(item);
+            _shard.EntityMan.Remove(item);
+            evt.Delivered++;
+            if (evt.Needed > 1)
+            {
+                TellParty(evt, $"[ARES] Caisses livrées : {evt.Delivered}/{evt.Needed}");
+            }
+        }
+    }
+
+    // A chief of the area's creatures, tougher and a few levels up, with its guards around
+    private bool ActivateManhunt(OttoEvent evt, uint[] monsters, byte level)
+    {
+        var chiefType = monsters[_random.Next(monsters.Length)];
+        if (Spot(evt.Center, 0f, 6f, 0f, BodySize.ForMonster(chiefType).Radius) is not { } at)
+        {
+            return false;
+        }
+
+        var chief = _shard.EntityMan.SpawnCharacter(chiefType, at, level: (byte)Math.Min(50, level + _chiefExtraLevels));
+        if (chief == null)
+        {
+            return false;
+        }
+
+        chief.SetMaxHealth((int)(chief.MaxHealth.Value * _chiefHealthFactor), true);
+        _shard.AI.SetHome(chief, evt.Center);
+        evt.Chief = chief;
+        evt.Hostiles.Add(chief);
+        SpawnPack(evt, monsters, level, 4 + _random.Next(0, 2) + (evt.Players.Count - 1), evt.Center, 8f, 18f, (float)(_random.NextDouble() * MathF.Tau), null, evt.Center, false);
+        return true;
+    }
+
     // ---- Ending -------------------------------------------------------------------------------------------------------
 
     // Takes away the frame, the creatures, the cores and the engineer
@@ -639,6 +783,15 @@ public sealed class OttoDirector
 
         evt.Cores.Clear();
         evt.Collected = 0;
+        evt.Delivered = 0;
+        evt.Chief = null;
+        evt.SurpriseBoss = false;
+        if (evt.Pylon != null && _shard.Entities.ContainsKey(evt.Pylon.EntityId))
+        {
+            _shard.EntityMan.Remove(evt.Pylon);
+        }
+
+        evt.Pylon = null;
         if (evt.Ally is { } ally && _shard.Entities.ContainsKey(ally.EntityId))
         {
             _shard.EntityMan.Remove(ally);
@@ -754,7 +907,7 @@ public sealed class OttoDirector
         {
             if (!_preferences.TryGetValue(characterId, out var stats))
             {
-                stats = new int[4, 4];
+                stats = new int[KindCount, 4];
                 _preferences[characterId] = stats;
             }
 
@@ -765,18 +918,18 @@ public sealed class OttoDirector
     // The kinds a player joins and finishes weigh more, the ones they leave waiting weigh less, none ever disappears
     private OttoEventKind PickKind(ulong characterId)
     {
-        var weights = new float[4];
+        var weights = new float[KindCount];
         lock (_preferences)
         {
             _preferences.TryGetValue(characterId, out var stats);
-            for (var k = 0; k < 4; k++)
+            for (var k = 0; k < KindCount; k++)
             {
                 weights[k] = stats == null ? 1f : MathF.Max(0.25f, (1f + stats[k, Joined] + (2f * stats[k, Completed])) / (1f + (1.5f * stats[k, Ignored])));
             }
         }
 
         var roll = (float)_random.NextDouble() * weights.Sum();
-        for (var k = 0; k < 4; k++)
+        for (var k = 0; k < KindCount; k++)
         {
             roll -= weights[k];
             if (roll <= 0f)
@@ -798,7 +951,7 @@ public sealed class OttoDirector
                 return "Otto ne te connaît pas encore : aucune mission proposée.";
             }
 
-            return string.Join(" | ", Enumerable.Range(0, 4).Select(k =>
+            return string.Join(" | ", Enumerable.Range(0, KindCount).Select(k =>
                 $"{KindName((OttoEventKind)k)} : {stats[k, Offered]} proposée(s), {stats[k, Ignored]} ignorée(s), {stats[k, Joined]} rejointe(s), {stats[k, Completed]} réussie(s)"));
         }
     }
@@ -902,6 +1055,17 @@ public sealed class OttoDirector
                     case OttoEventKind.Recovery:
                         markers.AddRange(evt.Cores.Select(c => ("Noyau de crystite", c.Position)));
                         break;
+                    case OttoEventKind.DataPad or OttoEventKind.Payload:
+                        markers.AddRange(evt.Cores.Where(c => c.Carrier == null).Select(c => (evt.Kind == OttoEventKind.DataPad ? "Tablette de données" : "Caisse de ravitaillement", c.Position)));
+                        if (evt.Pylon != null)
+                        {
+                            markers.Add(("Pylône d'arcportage", evt.Pylon.Position));
+                        }
+
+                        break;
+                    case OttoEventKind.Manhunt when evt.Chief != null:
+                        markers.Add(("Chef de meute", evt.Chief.Position));
+                        break;
                 }
             }
 
@@ -967,6 +1131,9 @@ public enum OttoEventKind
     Rescue,
     Defense,
     Recovery,
+    DataPad,
+    Payload,
+    Manhunt,
 }
 
 public enum OttoEventState
@@ -1010,6 +1177,16 @@ public sealed class OttoEvent(OttoEventKind kind, Vector3 center, ulong postedAt
     public List<CarryableEntity> Cores { get; } = [];
 
     public int Collected { get; set; }
+
+    public int Delivered { get; set; }
+
+    public int Needed { get; set; }
+
+    public DeployableEntity? Pylon { get; set; }
+
+    public CharacterEntity? Chief { get; set; }
+
+    public bool SurpriseBoss { get; set; }
 
     public ulong HoldStart { get; set; }
 

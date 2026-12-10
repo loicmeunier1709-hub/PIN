@@ -5,7 +5,7 @@ using GameServer.Systems.Otto;
 namespace GameServer.Systems.Admin.Commands;
 
 /// <summary>Otto, the activity director: on/off, its state, or an event right now near you for testing</summary>
-[ServerCommand("Otto, missions ARES et assistant : otto | otto on|off | otto embuscade|allie|defense|cristaux | otto stop | otto trouve <garage|station|marchand|...> | otto prefs", "otto [on|off|embuscade|allie|defense|cristaux|stop|trouve <lieu>|prefs]", "otto")]
+[ServerCommand("Otto, missions ARES et assistant : otto | otto on|off | otto embuscade|allie|defense|cristaux|donnees|cargaison|chasse | otto stop | otto trouve <garage|station|marchand|...> | otto prefs", "otto [on|off|embuscade|allie|defense|cristaux|stop|trouve <lieu>|prefs]", "otto")]
 public class OttoServerCommand : ServerCommand
 {
     public override void Execute(string[] parameters, ServerCommandContext context)
@@ -34,7 +34,8 @@ public class OttoServerCommand : ServerCommand
                 otto.StopAll();
                 SourceFeedback("Missions d'Otto arrêtées et retirées.", context);
                 return;
-            case "embuscade" or "allie" or "allié" or "secours" or "soutien" or "defense" or "défense" or "zone" or "cristaux" or "recuperation" or "récupération":
+            case "embuscade" or "allie" or "allié" or "secours" or "soutien" or "defense" or "défense" or "zone" or "cristaux" or "recuperation" or "récupération"
+                or "donnees" or "données" or "tablette" or "datapad" or "cargaison" or "caisses" or "payload" or "chasse" or "chef" or "manhunt":
                 if (context.SourcePlayer is not INetworkPlayer player || player.CharacterEntity == null)
                 {
                     SourceFeedback("Il faut un personnage en jeu.", context);
