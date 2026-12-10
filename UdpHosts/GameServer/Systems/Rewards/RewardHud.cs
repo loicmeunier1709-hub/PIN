@@ -37,7 +37,7 @@ public static class RewardHud
     }
 
     /// <summary>The banner in the middle of the screen with a game text (dblocalization::LocalizedText)</summary>
-    public static void Banner(INetworkPlayer player, uint textId, uint seconds = 5)
+    public static void Banner(IShard shard, INetworkPlayer player, uint textId, uint seconds = 5)
     {
         if (player.CharacterEntity == null)
         {
@@ -45,7 +45,7 @@ public static class RewardHud
         }
 
         var message = new DisplayUiNotification { LocalizedTextId = textId, Duration = seconds, Arguments = [], Banner = DisplayUiNotification.BannerType.Normal };
-        player.NetChannels[ChannelType.ReliableGss].SendMessage(message, player.CharacterEntity.EntityId);
+        player.NetChannels[ChannelType.ReliableGss].SendMessage(message, shard.InstanceId);   // a shard message, not a character one
     }
 
     /// <summary>The reward screen: a title (dblocalization::LocalizedText), the items won and a few stats</summary>

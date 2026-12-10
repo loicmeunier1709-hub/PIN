@@ -351,7 +351,7 @@ public sealed class OttoDirector
         _shard.EncounterMan.Add(guid, evt.Arc);
         foreach (var player in evt.Players)
         {
-            RewardHud.Banner(player, TextAresMission, 4);
+            RewardHud.Banner(_shard, player, TextAresMission, 4);
         }
 
         _events.Add(evt);
@@ -539,7 +539,7 @@ public sealed class OttoDirector
         {
             foreach (var player in evt.Players.Where(p => p.CharacterEntity != null))
             {
-                RewardHud.Banner(player, TextMissionFailed);
+                RewardHud.Banner(_shard, player, TextMissionFailed);
             }
         }
 
@@ -561,7 +561,7 @@ public sealed class OttoDirector
 
                 // "Mission Complete" in the middle of the screen, the XP popup of a mission, the game's mission reward
                 // screen ("ARES Job Complete", the Crystite and XP won, the time it took) and the Crystite flying to the HUD
-                RewardHud.Banner(player, TextMissionComplete);
+                RewardHud.Banner(_shard, player, TextMissionComplete);
                 _shard.Progression.AwardXp(player, xp, uiType: global::GameServer.Systems.Progression.XpRewardUiType.FromMission);
                 RewardHud.Screen(player, TextAresJobComplete, [(CrystiteId, crystite)], [(RewardStatNames.Time, MathF.Floor((_shard.CurrentTimeLong - evt.Start) / 1000f)), (RewardStatNames.ExperiencePoints, xp)], MissionRewardScreen, xp);
                 RewardHud.Pickup(player, CrystiteId, crystite, AeroMessages.GSS.Character.Event.SimulateLootPickup.Type.MissionReward);
