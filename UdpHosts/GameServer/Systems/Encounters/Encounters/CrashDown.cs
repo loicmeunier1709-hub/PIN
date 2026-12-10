@@ -363,7 +363,9 @@ public class CrashDown : BaseEncounter, IInteractionHandler
                 if (Players.Any(p => Vector3.Distance(p.CharacterEntity.Position, _oilspill?.Position ?? _site) <= DeliverRadius))
                 {
                     SetPhase(Phase.Repair, currentTime, TextParts);
-                    _darkslipAt = currentTime + DarkslipMs;
+
+                    // 1.7: the Darkslip countdown starts once Oilspill has explained the repair (about 20 s)
+                    _darkslipAt = currentTime + RepairBriefingMs + DarkslipMs;
                     _lastTimerSaid = -1;
                     SpawnParts();
                     _lastDelivery = currentTime;
@@ -391,14 +393,28 @@ public class CrashDown : BaseEncounter, IInteractionHandler
                     }
 
                     _parts.Clear();
+                    // 1.7: Aero spots it, Oilspill changes plans, and the Culex shows up some 10 s later
                     Say(LineBossArrives);
                     SetPhase(Phase.Boss, currentTime, TextBoss);
-                    _boss = SpawnBoss();
+                    _boss = null;
+                    _bossDueAt = currentTime + BossDelayMs;
                 }
 
                 break;
             case Phase.Boss:
                 TimerChat(currentTime, _darkslipAt, "Arrivée de la Darkslip");
+                if (_boss == null && _bossDueAt != 0)
+                {
+                    if (currentTime < _bossDueAt)
+                    {
+                        break;
+                    }
+
+                    _bossDueAt = 0;
+                    _boss = SpawnBoss();
+                    break;
+                }
+
                 if (_boss == null || !_boss.IsAlive || !Shard.Entities.ContainsKey(_boss.EntityId) || currentTime - _phaseStart >= BossFallbackMs)
                 {
                     Say(LineGetOnBoard);
@@ -938,6 +954,9 @@ public class CrashDown : BaseEncounter, IInteractionHandler
     private const uint ObjectiveXp = 335;
     private const uint MissionXp = 2500;
     private ulong _missionStart;
+    private ulong _bossDueAt;
+    private const ulong RepairBriefingMs = 20_000;
+    private const ulong BossDelayMs = 10_000;
 
     // The XP of a finished objective, with the game's "Objective Complete" notice (its reward screen)
     private void ObjectiveReward()
@@ -957,7 +976,7 @@ public class CrashDown : BaseEncounter, IInteractionHandler
         var (label, endsAt) = _phase switch
         {
             Phase.Defend => (TimerDefend, _phaseStart + DefendMs),
-            Phase.Repair or Phase.Boss when _darkslipAt > currentTime => (TimerRemaining, _darkslipAt),
+            Phase.Repair or Phase.Boss when _darkslipAt > currentTime && _darkslipAt - currentTime <= DarkslipMs => (TimerRemaining, _darkslipAt),
             Phase.Escape => (TimerLeaves, _phaseStart + LeaveMs),
             _ => (0u, 0UL),
         };
@@ -1246,6 +1265,7 @@ public class CrashDown : BaseEncounter, IInteractionHandler
     private void Cleanup()
     {
         ShowHudTimer(0, 0);
+        _bossDueAt = 0;
         Unload();
         RemoveShip();
         foreach (var npc in _bugs)
