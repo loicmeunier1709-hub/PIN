@@ -188,8 +188,8 @@ public class Factory
                 return new TinyObjectCreateCommand(CustomDBInterface.GetTinyObjectCreateCommandDef(commandId));
             case CommandType.TinyObjectDestroy:
                 return new TinyObjectDestroyCommand(CustomDBInterface.GetTinyObjectDestroyCommandDef(commandId));
-            // case CommandType.TinyObjectUpdate:
-            //     return new TinyObjectUpdateCommand(CustomDBInterface.GetTinyObjectUpdateCommandDef(commandId));
+            case CommandType.TinyObjectUpdate:
+                return new TinyObjectUpdateCommand(CustomDBInterface.GetTinyObjectUpdateCommandDef(commandId));
             // case CommandType.TargetTinyObject:
             //     return new TargetTinyObjectCommand(CustomDBInterface.GetTargetTinyObjectCommandDef(commandId));
             // case CommandType.RequireGrappleAttached:
@@ -689,8 +689,8 @@ public class Factory
                 return new TargetFilterBySinAcquiredCommand(SDBInterface.GetTargetFilterBySinAcquiredCommandDef(commandId));
             case CommandType.RequireMovementFlags:
                 return new RequireMovementFlagsCommand(SDBInterface.GetRequireMovementFlagsCommandDef(commandId));
-            // case CommandType.ItemAttributeModifier:
-            //     return new ItemAttributeModifierCommand(CustomDBInterface.GetItemAttributeModifierCommandDef(commandId));
+            case CommandType.ItemAttributeModifier:
+                return new ItemAttributeModifierCommand(CustomDBInterface.GetItemAttributeModifierCommandDef(commandId));
             // case CommandType.MovementTether:
             //     return new MovementTetherCommand(SDBInterface.GetMovementTetherCommandDef(commandId));
             // case CommandType.DamageItemSlot:

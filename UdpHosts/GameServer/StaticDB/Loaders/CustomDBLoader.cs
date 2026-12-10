@@ -359,7 +359,7 @@ public class CustomDBLoader
 
     public Dictionary<uint, TinyObjectUpdateCommandDef> LoadTinyObjectUpdateCommandDef()
     {
-        return LoadJSON<TinyObjectUpdateCommandDef>("./StaticDB/CustomData/Todo/aptgss_agsTinyObjectUpdateCommandDef.json")
+        return LoadJSON<TinyObjectUpdateCommandDef>("./StaticDB/CustomData/aptgss_agsTinyObjectUpdateCommandDef.json")
             .ToDictionary(row => row.Id);
     }
 
@@ -491,7 +491,7 @@ public class CustomDBLoader
 
     public Dictionary<uint, ItemAttributeModifierCommandDef> LoadItemAttributeModifierCommandDef()
     {
-        return LoadJSON<ItemAttributeModifierCommandDef>("./StaticDB/CustomData/Todo/aptgss_ItemAttributeModifierCommandDef.json")
+        return LoadJSON<ItemAttributeModifierCommandDef>("./StaticDB/CustomData/aptgss_ItemAttributeModifierCommandDef.json")
             .ToDictionary(row => row.Id);
     }
 
@@ -785,7 +785,7 @@ public class CustomDBLoader
 
     public Dictionary<uint, TargetOwnedDeployablesCommandDef> LoadTargetOwnedDeployablesCommandDef()
     {
-        return LoadJSON<TargetOwnedDeployablesCommandDef>("./StaticDB/CustomData/Todo/aptgss_TargetOwnedDeployablesCommandDef.json")
+        return LoadJSON<TargetOwnedDeployablesCommandDef>("./StaticDB/CustomData/aptgss_TargetOwnedDeployablesCommandDef.json")
             .ToDictionary(row => row.Id);
     }
 

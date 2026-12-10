@@ -9,11 +9,13 @@ using BepuPhysics;
 using BepuPhysics.Collidables;
 using GameServer.Entities;
 using GameServer.Entities.Character;
+using GameServer.Entities.TinyObject;
 using GameServer.Enums;
 using GameServer.Physics;
 using GameServer.StaticDB;
 using GameServer.StaticDB.Records.dbitems;
 using GameServer.Systems.Aptitude;
+using GameServer.Systems.Combat;
 
 namespace GameServer.Systems.ProjectileSim;
 
@@ -142,7 +144,8 @@ public class ProjectileSim
 
     public void Tick(double deltaTime, ulong currentTime, CancellationToken ct)
     {
-        PruneReportedHits((uint)currentTime);
+        var now = unchecked((uint)currentTime);
+        PruneReportedHits(now);
         var keys = _activeProjectiles.Keys.ToArray();
 
         foreach (var key in keys)
@@ -198,17 +201,22 @@ public class ProjectileSim
 
             projectile.CurrentPosition = basePosition + projectile.DrunkOffset;
 
-            if (projectile.Ammo.PeriodAbilityId != 0 && projectile.Ammo.PeriodAbilityMs > 0 && currentTime >= projectile.NextPeriodAbilityTime)
+            if (projectile.Ammo.PeriodAbilityId != 0 && projectile.Ammo.PeriodAbilityMs > 0 && unchecked((int)(now - projectile.NextPeriodAbilityTime)) >= 0)
             {
                 var periodSource = GetSourceEntity(projectile);
-                if (periodSource != null)
+                var stepStart = projectile.StepTime;
+                var stepSpan = (float)unchecked(now - stepStart);
+                while (periodSource != null && unchecked((int)(now - projectile.NextPeriodAbilityTime)) >= 0)
                 {
-                    ActivateProjectileAbility(periodSource, projectile, ProjectileHitReason.Period, projectile.Ammo.PeriodAbilityId, (uint)currentTime, new AptitudeTargets(), projectile.CurrentPosition);
+                    var periodTime = projectile.NextPeriodAbilityTime;
+                    var fraction = stepSpan <= 0f ? 1f : Math.Clamp((int)(periodTime - stepStart) / stepSpan, 0f, 1f);
+                    var periodPosition = Vector3.Lerp(projectile.PreviousPosition, projectile.CurrentPosition, fraction);
+                    ActivateProjectileAbility(periodSource, projectile, ProjectileHitReason.Period, projectile.Ammo.PeriodAbilityId, periodTime, new AptitudeTargets(), periodPosition);
                     projectile.NextPeriodAbilityTime += projectile.Ammo.PeriodAbilityMs;
                 }
             }
 
-            if (projectile.DetonateReason != ProjectileHitReason.None && currentTime >= projectile.DetonateTime)
+            if (projectile.DetonateReason != ProjectileHitReason.None && unchecked((int)(now - projectile.DetonateTime)) >= 0)
             {
                 Detonate(projectile, projectile.DetonateReason, (uint)currentTime);
                 _activeProjectiles.TryRemove(key, out _);
@@ -292,6 +300,11 @@ public class ProjectileSim
 
                         if (projectile.Ammo.AbilityId != 0)
                         {
+                            if (_shard.Entities.TryGetValue(hit.HitEntityId, out var hitTiny) && hitTiny is TinyObjectEntity)
+                            {
+                                _shard.EventBus.Enqueue(new ProjectileHitEvent("body", hit.HitEntityId, 0, source.EntityId, false, false, projectile.DamageType, -1f, projectile.IsAbilityProjectile));
+                            }
+
                             var (hitMaterial, critical) = _shard.Physics.ResolveHitShape(hit, reportedMaterial);
                             if (_shard.Entities.TryGetValue(hit.HitEntityId, out var hitEntity) && hitEntity is CharacterEntity armored && armored.HasIntactArmor(hitMaterial))
                             {
@@ -499,8 +512,8 @@ public class ProjectileSim
     private SegmentRaycastHit CastSegment(ActiveProjectile projectile, uint segmentTime, uint currentTime, CharacterEntity playerShooter)
     {
         return segmentTime < currentTime && playerShooter != null
-            ? _shard.Physics.SegmentRayCastAt(projectile.PreviousPosition, projectile.CurrentPosition, projectile.EntityId, ClientStepPoseTime(projectile, segmentTime, playerShooter), projectile.IgnoreEntityId, segmentTime, projectile.PassedEntityIds)
-            : _shard.Physics.SegmentRayCast(projectile.PreviousPosition, projectile.CurrentPosition, projectile.EntityId, ignoreSecondEntityId: projectile.IgnoreEntityId, shotTime: segmentTime, passThrough: projectile.PassedEntityIds);
+            ? _shard.Physics.SegmentRayCastAt(projectile.PreviousPosition, projectile.CurrentPosition, projectile.EntityId, ClientStepPoseTime(projectile, segmentTime, playerShooter), projectile.IgnoreEntityId, segmentTime, projectile.PassedEntityIds, projectile: true)
+            : _shard.Physics.SegmentRayCast(projectile.PreviousPosition, projectile.CurrentPosition, projectile.EntityId, ignoreSecondEntityId: projectile.IgnoreEntityId, shotTime: segmentTime, passThrough: projectile.PassedEntityIds, projectile: true);
     }
 
     private bool IsRagdollTested(ulong entityId)

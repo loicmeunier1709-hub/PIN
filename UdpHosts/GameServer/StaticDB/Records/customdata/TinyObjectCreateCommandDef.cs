@@ -10,4 +10,5 @@ public record TinyObjectCreateCommandDef : ICommandDef
 
     // 1962 turned some of these tiny objects into deployables (Recon Smoke Screen -> deployable 3692): spawn that instead
     public uint DeployableTypeId { get; set; }
+    public bool MaxFromRegister { get; set; }
 }
