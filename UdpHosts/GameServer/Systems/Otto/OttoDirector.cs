@@ -261,32 +261,115 @@ public sealed class OttoDirector
                 continue;
             }
 
-            var posted = Post(PickKind(character.EntityId), player, now, 80f, 160f) != null;
+            var posted = Post(PickKind(character.EntityId), player, now, 80f, 160f, useSites: true) != null;
             _nextOfferAt[character.EntityId] = now + (posted ? RandomMs(_nextOfferMinMs, _nextOfferMaxMs) : _retryMs);
         }
     }
 
     // A mission waiting at a site some way from the player, told to everyone around
-    private OttoEvent? Post(OttoEventKind kind, INetworkPlayer player, ulong now, float min, float max)
+    private OttoEvent? Post(OttoEventKind kind, INetworkPlayer player, ulong now, float min, float max, bool useSites = false)
     {
         var me = player.CharacterEntity;
         var side = (float)(_random.NextDouble() * MathF.Tau);
-        if (Spot(me.Position, min, max, side, 1f) is not { } site || _events.Any(e => Vector3.Distance(e.Center, site) < _busyRange))
+        var site = useSites ? KnownSite(kind, me.Position) : null;
+        site ??= Spot(me.Position, min, max, side, 1f);
+        if (site is not { } at || _events.Any(e => Vector3.Distance(e.Center, at) < _busyRange))
         {
             return null;
         }
 
-        var evt = new OttoEvent(kind, site, now) { OfferedTo = me.EntityId };
+        var evt = new OttoEvent(kind, at, now) { OfferedTo = me.EntityId };
         _events.Add(evt);
         Count(me.EntityId, kind, Offered);
-        foreach (var other in PlayersNear(site, _offerVisibleRange))
+        foreach (var other in PlayersNear(at, _offerVisibleRange))
         {
             var from = other.CharacterEntity.Position;
-            Tell(other, $"[ARES] Nouvelle mission : {KindName(kind)}, {Direction(from, site)} à {Vector3.Distance(from, site):0} m. Elle démarre quand quelqu'un arrive sur place.");
+            Tell(other, $"[ARES] Nouvelle mission : {KindName(kind)}, {Direction(from, at)} à {Vector3.Distance(from, at):0} m. Elle démarre quand quelqu'un arrive sur place.");
         }
 
-        _logger.Information("Otto: posted {Kind} at [{X:0}, {Y:0}]", kind, site.X, site.Y);
+        _logger.Information("Otto: posted {Kind} at [{X:0}, {Y:0}]", kind, at.X, at.Y);
         return evt;
+    }
+
+    // ---- The 1.x mission sites -----------------------------------------------------------------------------------------
+
+    // Props of the ARES missions recorded in 2016 games (the zone's deployables.json), where each kind of mission took place
+    private static readonly (uint[] Types, OttoEventKind[] Kinds)[] _siteProps =
+    [
+        ([2663], [OttoEventKind.Payload, OttoEventKind.Recovery]),                                   // Stolen Accord Crate
+        ([2741], [OttoEventKind.DataPad, OttoEventKind.Rescue]),                                      // NPE ARES - Dead body search
+        ([1531, 1523, 3248, 3311], [OttoEventKind.Manhunt, OttoEventKind.Ambush]),                    // Bandit Cache, its torch, Bandit Cover
+        ([3286, 3287, 3288, 3289, 2680], [OttoEventKind.Manhunt, OttoEventKind.Ambush, OttoEventKind.Defense]),   // Chosen Cover, Chosen terminals
+        ([108, 1197], [OttoEventKind.Defense, OttoEventKind.Recovery]),                               // Supply Crate
+    ];
+
+    private const float _siteClusterRange = 40f;
+    private const float _siteMinDistance = 80f;
+    private const float _siteMaxDistance = 450f;
+    private Dictionary<OttoEventKind, List<Vector3>>? _sites;
+
+    // The recorded props, merged into sites (a camp's dozen covers make one site), by the kinds of mission they suit
+    private Dictionary<OttoEventKind, List<Vector3>> Sites()
+    {
+        if (_sites != null)
+        {
+            return _sites;
+        }
+
+        _sites = new Dictionary<OttoEventKind, List<Vector3>>();
+        foreach (var (types, kinds) in _siteProps)
+        {
+            var clusters = new List<(Vector3 Sum, int Count)>();
+            foreach (var prop in _shard.Content.Deployables.Where(d => types.Contains(d.Type)))
+            {
+                var i = clusters.FindIndex(c => Vector3.Distance(c.Sum / c.Count, prop.Position) < _siteClusterRange);
+                if (i >= 0)
+                {
+                    clusters[i] = (clusters[i].Sum + prop.Position, clusters[i].Count + 1);
+                }
+                else
+                {
+                    clusters.Add((prop.Position, 1));
+                }
+            }
+
+            foreach (var kind in kinds)
+            {
+                if (!_sites.TryGetValue(kind, out var list))
+                {
+                    list = [];
+                    _sites[kind] = list;
+                }
+
+                list.AddRange(clusters.Select(c => c.Sum / c.Count));
+            }
+        }
+
+        _logger.Information("Otto: {Count} mission sites from the recorded props of zone {Zone}", _sites.Values.SelectMany(l => l).Distinct().Count(), _shard.ZoneId);
+        return _sites;
+    }
+
+    // One of the nearest recorded sites for this kind, some way from the player, free and outside towns
+    private Vector3? KnownSite(OttoEventKind kind, Vector3 from)
+    {
+        if (!Sites().TryGetValue(kind, out var sites))
+        {
+            return null;
+        }
+
+        var near = sites
+            .Select(p => (At: p, Distance: Vector3.Distance(p, from)))
+            .Where(p => p.Distance is >= _siteMinDistance and <= _siteMaxDistance && !InTown(p.At, _townRadius) && !_events.Any(e => Vector3.Distance(e.Center, p.At) < _busyRange))
+            .OrderBy(p => p.Distance)
+            .Take(3)
+            .ToList();
+        if (near.Count == 0)
+        {
+            return null;
+        }
+
+        var pick = near[_random.Next(near.Count)].At;
+        return Spot(pick, 0f, 10f, (float)(_random.NextDouble() * MathF.Tau), 1f);
     }
 
     private static string KindName(OttoEventKind kind) => kind switch
