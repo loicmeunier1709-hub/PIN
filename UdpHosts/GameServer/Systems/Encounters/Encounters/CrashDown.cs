@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -39,7 +39,6 @@ public class CrashDown : BaseEncounter, IInteractionHandler
     private const uint BlastType = 1782;         // Research Station Dummy Explosion, the blast of the charge (effect only)
     private const uint ChargeType = 1586;        // _Explosive, the charge planted on the door
     private const uint PlantSpotType = 3362;     // Plant Explosive, an invisible spot on the door (E with the explosives)
-    private const uint DebrisType = 3099;        // Mission03Debris
     private const uint PartType = 141;           // Harvester Part (carryable)
     private const uint OilspillMonster = 1059;
     private const uint RiversMonster = 1221;
@@ -58,7 +57,6 @@ public class CrashDown : BaseEncounter, IInteractionHandler
     private const uint TextParts = 748407;       // Pick up Part from Harvester
     private const uint TextTakePart = 748408;    // Take Part to Oilspill's Location
     private const uint TextBoss = 748410;        // Defeat the Melded Ultra Culex
-    private const uint TextDebris = 748411;      // Destroy Debris on Dropship
     private const uint TextEscape = 748412;      // Escape into Oilspill's Dropship
     private const uint TextRepair = 218431;      // Repair the dropship
 
@@ -79,7 +77,6 @@ public class CrashDown : BaseEncounter, IInteractionHandler
     private const uint LineShipRunning = 20218;
     private const uint LineStabilizerOilspill = 20231;
     private const uint LineStabilizerAero = 20232;
-    private const uint LineStabilizerDone = 20234; // Aero: that should do it, Oilspill: get on board
     private const uint LineLeave = 20236;          // Aero: Punch it, Oilspill!
 
     // Slingshot's flight in: the players ride an Accord dropship from far over the Melding down to the landing spot
@@ -100,25 +97,32 @@ public class CrashDown : BaseEncounter, IInteractionHandler
     public static float SiteYawDeg = 35f;
     public static float SiteTiltDeg = 0f;
     public static float SiteLift = 0f;
-    private const int MaxBugsAlive = 6;
+    // The tunable numbers come from the crash-down entry of zones/1003/encounters.json (settings), defaults in CrashDownSettings
+    private int MaxBugsAlive => (int)_layout.Settings.MaxAlive;
     private const float GuardRadius = 25f;       // a wave point this close to a part guards it instead
-    private const int GuardsPerPoint = 4;
+    private int GuardsPerPoint => (int)_layout.Settings.GuardsPerPoint;
     private const float EscapeRadius = 7f;
 
-    private const int PartsNeeded = 10;          // 1.7: "0/10 Repair Parts Collected"
-    private const ulong DarkslipMs = 420_000;    // "Darkslip Arrival Time", 7 minutes for the parts
-    private const ulong LeaveMs = 120_000;       // "Dropship Leaves in", 2 minutes to get on board
+    private int PartsNeeded => (int)Math.Max(1u, _layout.Settings.PartsNeeded);   // 1.7: "0/10 Repair Parts Collected"
+    private ulong DarkslipMs => _layout.Settings.DarkslipSeconds * 1000UL;   // "Darkslip Arrival Time", 7 minutes for the parts
+    private ulong LeaveMs => _layout.Settings.LeaveSeconds * 1000UL;   // "Dropship Leaves in", 2 minutes to get on board
     private const uint LineBossArrives = 22383;  // Aero: Oh, my God- What the hell is that? (then: new plan, don't get eaten)
     private const uint LineGetOnBoard = 20235;   // Oilspill: C'mon, get on board! We don't have much time!
     private const uint LineLastPart = 20217;     // Oilspill: Almost there! We just need one last part!
     private static readonly uint[] Chosen = [326, 327]; // the Chosen platoon of the repair
     private const ulong BossFallbackMs = 360_000;
-    private const ulong DefendFullMs = 240_000;
-    public static bool Fast;                     // crashdown vite: 30 s of defence instead of 4 min, for testing
-    private static ulong DefendMs => Fast ? 30_000 : DefendFullMs;
-    private const ulong WaveMs = 30_000;
-    private const ulong RepairWaveMs = 45_000;
-    private const ulong DebrisFallbackMs = 120_000;
+    private ulong DefendFullMs => _layout.Settings.DefendSeconds * 1000UL;
+    public static bool Fast;
+
+    // Squad and difficulty scaling (the 1.7 instance adapted to the squad, and had a Hardcore mode at max level).
+    // Not the original numbers, which only lived on the live server: tune them with tests.
+    public static bool Hardcore;                 // crashdown hardcore: monsters at level 40, more of them, faster waves
+    private byte HardcoreLevel => _layout.Settings.HardcoreLevel;
+    private int ExtraAlivePerPlayer => (int)_layout.Settings.ExtraAlivePerPlayer;
+    private float HealthPerExtraPlayer => _layout.Settings.HealthPerExtraPlayer;   // +50 % health per extra squad member
+    private ulong DefendMs => Fast ? 30_000 : DefendFullMs;   // crashdown vite: 30 s of defence instead of 4 min, for testing
+    private ulong WaveMs => _layout.Settings.WaveSeconds * 1000UL;
+    private ulong RepairWaveMs => _layout.Settings.RepairWaveSeconds * 1000UL;
     private const float SiteRadius = 15f;
     private const float DeliverRadius = 8f;
     private const float AttackRange = 12f;
@@ -130,7 +134,6 @@ public class CrashDown : BaseEncounter, IInteractionHandler
     private readonly ArcView _arcView = new();
     private readonly List<CharacterEntity> _bugs = [];
     private readonly List<CarryableEntity> _parts = [];
-    private readonly List<DeployableEntity> _debris = [];
     private readonly List<DeployableEntity> _walls = [];
     private Vector3 _spawn;
     private Vector3 _drop;
@@ -205,14 +208,66 @@ public class CrashDown : BaseEncounter, IInteractionHandler
         Explosives,
         Defend,
         Repair,
-        Debris,
         Meet,
         Boss,
         Escape,
         Done,
     }
 
+    // Length of the story lines, measured in the game's own voice files (sum of every line of the dialog script, + 0.5 s).
+    // While one of them plays, the new objective, its banner and its map markers wait, like in 1.7: Slingshot asks for
+    // the explosives first, then the objective and the cache marker show up.
+    private static readonly Dictionary<uint, ulong> StoryLineMs = new()
+    {
+        [20168] = 27_100, [20174] = 9_500, [20176] = 8_900, [20178] = 4_900, [20180] = 10_300, [20079] = 3_700,
+        [20184] = 8_900, [20197] = 56_300, [22383] = 3_000, [20234] = 4_200, [20235] = 3_200,
+    };
+
+    private ulong _talkUntil;
+    private uint _shownActivity;
+    private uint _pendingBanner;
+
+    private bool Talking => Shard.CurrentTimeLong < _talkUntil;
+
+    // What the arc frame shows: the current objective once the story line that introduces it is over
+    private uint ShownActivity
+    {
+        get
+        {
+            if (!Talking && _shownActivity != _arcActivity)
+            {
+                _shownActivity = _arcActivity;
+                if (_pendingBanner != 0)
+                {
+                    Banner(_pendingBanner);
+                    _pendingBanner = 0;
+                }
+            }
+
+            return _shownActivity;
+        }
+    }
+
     private IEnumerable<INetworkPlayer> Players => Shard.Clients.Values.Where(p => p.CharacterEntity != null && p.CanReceiveGSS);
+
+    private int Squad => Math.Max(1, Players.Count());
+
+    private int MaxAlive => MaxBugsAlive + (ExtraAlivePerPlayer * (Squad - 1)) + (Hardcore ? 3 : 0);
+
+    private int GuardsAtPoint => Math.Min(8, GuardsPerPoint + (Squad - 1) + (Hardcore ? 2 : 0));
+
+    // Every mission enemy goes through here: Hardcore level, and more health the bigger the squad
+    private CharacterEntity SpawnEnemy(uint monster, Vector3 position, byte level)
+    {
+        var npc = Shard.EntityMan.SpawnCharacter(monster, position, level: Hardcore ? (byte)Math.Max(level, HardcoreLevel) : level);
+        if (npc != null && Squad > 1)
+        {
+            var scaled = (int)(npc.MaxHealth.Value * (1f + (HealthPerExtraPlayer * (Squad - 1))));
+            npc.SetMaxHealth(scaled, true);
+        }
+
+        return npc;
+    }
 
     /// <summary>Starts the mission over, with the crash site at a new place when one is given</summary>
     public string Restart(Vector3? site)
@@ -232,7 +287,7 @@ public class CrashDown : BaseEncounter, IInteractionHandler
         return $"Crash Down recommence, épave à [{_site.X:0}, {_site.Y:0}, {_site.Z:0}].";
     }
 
-    public string Describe() => $"Crash Down : {_phase}, épave à [{_site.X:0}, {_site.Y:0}, {_site.Z:0}], pièces {_delivered}/{PartsNeeded}, vague {_wave}";
+    public string Describe() => $"Crash Down : {_phase}, épave à [{_site.X:0}, {_site.Y:0}, {_site.Z:0}], pièces {_delivered}/{PartsNeeded}, vague {_wave}, escouade {Squad} joueur(s){(Hardcore ? ", HARDCORE" : string.Empty)} (max {MaxAlive} ennemis en vie, {GuardsAtPoint} gardes par pièce)";
 
     public override void OnUpdate(ulong currentTime)
     {
@@ -247,6 +302,10 @@ public class CrashDown : BaseEncounter, IInteractionHandler
             }
         }
         _bugs.RemoveAll(npc => !npc.IsAlive || !Shard.Entities.ContainsKey(npc.EntityId));
+        foreach (var gone in _goals.Keys.Where(id => !Shard.Entities.ContainsKey(id)).ToList())
+        {
+            _goals.Remove(gone);
+        }
         Fly(currentTime);
         switch (_phase)
         {
@@ -334,20 +393,7 @@ public class CrashDown : BaseEncounter, IInteractionHandler
                     _parts.Clear();
                     Say(LineBossArrives);
                     SetPhase(Phase.Boss, currentTime, TextBoss);
-                    _boss = Shard.EntityMan.SpawnCharacter(BossMonster, _layout.First("boss")?.Position ?? Around(_site, 25f, 35f, (float)(Rng.NextDouble() * Math.PI * 2)), level: 8);
-                    Shard.AI.MoveTo(_boss, _site);
-                }
-
-                break;
-            case Phase.Debris:
-                _debris.RemoveAll(d => d.IsDead || !Shard.Entities.ContainsKey(d.EntityId));
-                if (_debris.Count == 0 || currentTime - _phaseStart >= DebrisFallbackMs)
-                {
-                    Say(LineStabilizerDone);
-                    SetPhase(Phase.Boss, currentTime, TextBoss);
-                    _boss = Shard.EntityMan.SpawnCharacter(BossMonster, _layout.First("boss")?.Position ?? Around(_site, 25f, 35f, (float)(Rng.NextDouble() * Math.PI * 2)), level: 8);
-                    Shard.AI.MoveTo(_boss, _site);
-                    Say(LineWave, 8_000);
+                    _boss = SpawnBoss();
                 }
 
                 break;
@@ -395,7 +441,8 @@ public class CrashDown : BaseEncounter, IInteractionHandler
         _lastCountdown = -1;
         if (activity != 0)
         {
-            Banner(activity);
+            // Shown by ShownActivity once no story line is playing (the line that introduces it may be started just after)
+            _pendingBanner = activity;
         }
     }
 
@@ -836,7 +883,10 @@ public class CrashDown : BaseEncounter, IInteractionHandler
             return;
         }
 
-        _nextWave = currentTime + interval;
+        // Bigger squad or Hardcore: more per wave, and the waves come a bit sooner
+        count = (int)MathF.Round(count * (1f + (0.5f * (Squad - 1)))) + (Hardcore ? 1 : 0);
+        var pace = (Squad > 1 ? 0.85f : 1f) * (Hardcore ? 0.8f : 1f);
+        _nextWave = currentTime + (ulong)(interval * pace);
         _wave++;
         if (_wave > 1)
         {
@@ -848,15 +898,26 @@ public class CrashDown : BaseEncounter, IInteractionHandler
         }
 
         var angle = (float)(Rng.NextDouble() * Math.PI * 2);
-        var room = Math.Max(0, MaxBugsAlive - _bugs.Count);
+        var room = Math.Max(0, MaxAlive - _bugs.Count);
         for (var i = 0; i < Math.Min(count, room); i++)
         {
             var gates = Gates();
-            var spot = gates.Count > 0 ? Around(gates[(_wave + i) % gates.Count].Position, 0.5f, 4f, angle + (i * 1.7f)) : Around(_site, 35f, 55f, angle + (i * 0.6f));
             var kinds = _phase == Phase.Repair ? Chosen : Bugs;
-            var npc = Shard.EntityMan.SpawnCharacter(kinds[Rng.Next(kinds.Length)], spot, level: 3);
+            var monster = kinds[Rng.Next(kinds.Length)];
+            var radius = BodySize.ForMonster(monster).Radius;
+            var from = gates.Count > 0 ? gates[(_wave + i) % gates.Count].Position : Around(_site, 35f, 55f, angle + (i * 0.6f));
+            var goal = ApproachPoint(from, radius);
+            var spot = gates.Count > 0 ? SpawnSpot(from, 0.5f, 4f, angle + (i * 1.7f), radius, goal) : SpawnSpot(from, 0f, 6f, angle, radius, goal);
+            var npc = SpawnEnemy(monster, spot, 3);
+            if (npc == null)
+            {
+                continue;
+            }
+
             _bugs.Add(npc);
-            Shard.AI.MoveTo(npc, _site);
+            _goals[npc.EntityId] = goal;
+            Shard.AI.SetHome(npc, goal);    // after a fight it comes back to the dropship, not to its gate
+            Shard.AI.MoveTo(npc, goal);
         }
     }
 
@@ -958,11 +1019,14 @@ public class CrashDown : BaseEncounter, IInteractionHandler
                 continue;
             }
 
-            for (var i = 0; i < GuardsPerPoint; i++)
+            for (var i = 0; i < GuardsAtPoint; i++)
             {
-                var npc = Shard.EntityMan.SpawnCharacter(Bugs[Rng.Next(Bugs.Length)], Around(point.Position, 0.5f, 3f, (float)(Rng.NextDouble() * Math.PI * 2)), level: 3);
+                var monster = Bugs[Rng.Next(Bugs.Length)];
+                var radius = BodySize.ForMonster(monster).Radius;
+                var npc = SpawnEnemy(monster, SpawnSpot(point.Position, 0.5f, 3f, (float)(Rng.NextDouble() * Math.PI * 2), radius, point.Position), 3);
                 _guards.Add(npc);
                 Shard.AI.Wander(npc, point.Position, 6f);
+                Shard.AI.SetHome(npc, point.Position);
             }
         }
     }
@@ -1076,25 +1140,6 @@ public class CrashDown : BaseEncounter, IInteractionHandler
         return "Une pièce est apparue à côté de toi.";
     }
 
-    private void SpawnDebris()
-    {
-        var placed = _layout.All("rocher");
-        for (var i = 0; i < (placed.Count > 0 ? placed.Count : 3); i++)
-        {
-            var nose = _site + (Forward() * 9f);
-            var spot = placed.Count > 0 ? placed[i].Position : Walkable(nose + new Vector3(MathF.Cos(i * 2.1f) * 3f, MathF.Sin(i * 2.1f) * 3f, 0f));
-            var turn = ToGame(placed.Count > 0 ? placed[i].Rotation : Quaternion.CreateFromAxisAngle(Vector3.UnitZ, i * 1.1f));
-            var debris = Shard.EntityMan.SpawnDeployable(DebrisType, spot, turn);
-            if (debris.MaxHealth <= 0)
-            {
-                debris.SetMaxHealth(1500);
-                debris.SetCurrentHealth(1500);
-            }
-
-            _debris.Add(debris);
-        }
-    }
-
     private void Finish(ulong currentTime)
     {
         _phase = Phase.Done;
@@ -1134,11 +1179,6 @@ public class CrashDown : BaseEncounter, IInteractionHandler
         foreach (var part in _parts)
         {
             Shard.EntityMan.Remove(part);
-        }
-
-        foreach (var debris in _debris)
-        {
-            Shard.EntityMan.Remove(debris);
         }
 
         if (_dropship != null)
@@ -1189,8 +1229,8 @@ public class CrashDown : BaseEncounter, IInteractionHandler
         _guards.Clear();
         _guardsSpawned.Clear();
         _bugs.Clear();
+        _goals.Clear();
         _parts.Clear();
-        _debris.Clear();
         _dropship = null;
         _oilspill = null;
         _rivers = null;
@@ -1383,6 +1423,138 @@ public class CrashDown : BaseEncounter, IInteractionHandler
         return t * t * (3f - (2f * t));
     }
 
+    // Where each wave monster heads: a clear spot next to the dropship, kept so it comes back to the same one
+    private readonly Dictionary<ulong, Vector3> _goals = new();
+
+    private CharacterEntity SpawnBoss()
+    {
+        var radius = BodySize.ForMonster(BossMonster).Radius;
+        var placed = _layout.First("boss")?.Position;
+        var from = placed ?? Around(_site, 25f, 35f, (float)(Rng.NextDouble() * Math.PI * 2));
+        var goal = ApproachPoint(from, radius);
+        var boss = SpawnEnemy(BossMonster, SpawnSpot(from, 0f, placed != null ? 4f : 6f, (float)(Rng.NextDouble() * Math.PI * 2), radius, goal), 8);
+        if (boss != null)
+        {
+            _goals[boss.EntityId] = goal;
+            Shard.AI.SetHome(boss, goal);
+            Shard.AI.MoveTo(boss, goal);
+        }
+
+        return boss;
+    }
+
+    // Where a monster may appear: on the navmesh baked for its size, put down on the real ground (no more floating), with no
+    // wall, rock or wreck inside its body, and with a navmesh path to where it has to go, so not on top of a rock or in a
+    // closed pocket it can't get out of. The navmesh only knows the terrain, the rays see the mission's own objects too.
+    private Vector3 SpawnSpot(Vector3 center, float min, float max, float angle, float radius, Vector3 goal)
+    {
+        var mesh = Shard.Navigation?.For(radius).Mesh;
+        if (mesh is not { IsLoaded: true })
+        {
+            return Around(center, min, max, angle);
+        }
+
+        var goalOnMesh = mesh.FindNearestPoly(goal, 8f, out _, out var g) ? g : goal;
+        Vector3? best = null;
+        var bestBlocked = int.MaxValue;
+        for (var attempt = 0; attempt < 16 && bestBlocked > 0; attempt++)
+        {
+            // Widens the search a little each time it fails
+            var a = angle + (float)((Rng.NextDouble() - 0.5) * 0.6 * attempt);
+            var d = min + (float)(Rng.NextDouble() * (max - min + (attempt * 0.5f)));
+            var wanted = center + new Vector3(MathF.Cos(a) * d, MathF.Sin(a) * d, 0f);
+            if (!mesh.FindNearestPoly(wanted, 6f, out _, out var onMesh) || !Reachable(mesh, onMesh, goalOnMesh))
+            {
+                continue;
+            }
+
+            var spot = OnGround(onMesh);
+            var blocked = Blocked(spot, radius);
+            if (blocked < bestBlocked)
+            {
+                best = spot;
+                bestBlocked = blocked;
+            }
+        }
+
+        return best ?? OnGround(Around(center, min, max, angle));
+    }
+
+    // A clear spot next to the dropship (within its attack range), on the side the monster comes from, so the navmesh,
+    // which doesn't know the wreck, doesn't send it through the hull
+    private Vector3 ApproachPoint(Vector3 from, float radius)
+    {
+        var mesh = Shard.Navigation?.For(radius).Mesh;
+        var side = MathF.Atan2(from.Y - _site.Y, from.X - _site.X);
+        if (mesh is { IsLoaded: true })
+        {
+            foreach (var ring in new[] { 9f, 10.5f, 7.5f, 11.5f })
+            {
+                foreach (var turn in new[] { 0f, 0.35f, -0.35f, 0.7f, -0.7f, 1.1f, -1.1f })
+                {
+                    var wanted = _site + new Vector3(MathF.Cos(side + turn) * ring, MathF.Sin(side + turn) * ring, 0f);
+                    if (mesh.FindNearestPoly(wanted, 2.5f, out _, out var onMesh) && Vector3.Distance(onMesh, _site) <= AttackRange - 0.5f)
+                    {
+                        var spot = OnGround(onMesh);
+                        if (Blocked(spot, radius) == 0)
+                        {
+                            return spot;
+                        }
+                    }
+                }
+            }
+        }
+
+        return Walkable(_site);
+    }
+
+    // The navmesh path from a spot really ends at the goal (a spot on a rock or in a pocket only gets part of the way)
+    private static bool Reachable(global::GameServer.Navigation.NavMeshService mesh, Vector3 from, Vector3 goal)
+    {
+        if (Vector3.Distance(from, goal) < 2f)
+        {
+            return true;
+        }
+
+        var path = mesh.FindPath(from, goal);
+        return path is { Count: > 0 } && Vector2.Distance(new Vector2(path[^1].X, path[^1].Y), new Vector2(goal.X, goal.Y)) < 3f && MathF.Abs(path[^1].Z - goal.Z) < 3f;
+    }
+
+    // Put down on the surface under a navmesh point (the navmesh is only roughly at ground height)
+    private Vector3 OnGround(Vector3 point)
+    {
+        return Shard.Physics.TryFindSurfaceSpawn(point + (Vector3.UnitZ * 1.5f), -Vector3.UnitZ, 3f, 0.5f, 0.5f, 0, out var grounded)
+            ? grounded
+            : point + (Vector3.UnitZ * 0.3f);
+    }
+
+    // How many rays around a body standing there hit something (0 = room all around): walls, rocks, the wreck
+    private int Blocked(Vector3 ground, float radius)
+    {
+        var blocked = 0;
+        var reach = radius + 0.4f;
+        foreach (var height in new[] { 0.6f, 1.4f })
+        {
+            var from = ground + (Vector3.UnitZ * height);
+            for (var k = 0; k < 8; k++)
+            {
+                var a = k * MathF.PI / 4f;
+                if (Shard.Physics.SegmentRayCast(from, from + (new Vector3(MathF.Cos(a), MathF.Sin(a), 0f) * reach), 0, ignoreNpcs: true).Hit)
+                {
+                    blocked++;
+                }
+            }
+        }
+
+        var up = ground + (Vector3.UnitZ * 0.3f);
+        if (Shard.Physics.SegmentRayCast(up, up + (Vector3.UnitZ * (2.2f + radius)), 0, ignoreNpcs: true).Hit)
+        {
+            blocked += 4;
+        }
+
+        return blocked;
+    }
+
     // A walkable spot of the navmesh close to the position, else the ground under it
     private Vector3 Walkable(Vector3 position)
     {
@@ -1462,7 +1634,7 @@ public class CrashDown : BaseEncounter, IInteractionHandler
             // Those that wandered off come back to the dropship
             if (Vector3.Distance(npc.Position, _site) > AttackRange * 2)
             {
-                Shard.AI.MoveTo(npc, _site);
+                Shard.AI.MoveTo(npc, _goals.TryGetValue(npc.EntityId, out var goal) ? goal : ApproachPoint(npc.Position, npc.BodySize.Radius));
             }
         }
 
@@ -1510,6 +1682,12 @@ public class CrashDown : BaseEncounter, IInteractionHandler
     // Map, radar and HUD markers on what matters now, drawn by the client's MissionMarkers component
     private void UpdateMarkers()
     {
+        // The new markers wait for the story line too (the previous ones stay)
+        if (Talking)
+        {
+            return;
+        }
+
         var markers = new List<object>();
         void Add(string label, Vector3 at) => markers.Add(new { label, x = MathF.Round(at.X, 1), y = MathF.Round(at.Y, 1), z = MathF.Round(at.Z, 1) });
         switch (_phase)
@@ -1548,13 +1726,6 @@ public class CrashDown : BaseEncounter, IInteractionHandler
                 }
 
                 break;
-            case Phase.Debris:
-                foreach (var debris in _debris.Where(d => !d.IsDead))
-                {
-                    Add("Rochers sur le stabilisateur", debris.Position);
-                }
-
-                break;
             case Phase.Escape:
                 Add("Monter dans la navette", _site);
                 break;
@@ -1588,6 +1759,11 @@ public class CrashDown : BaseEncounter, IInteractionHandler
 
     private void Say(uint dialogId, ulong delayMs = 0)
     {
+        if (StoryLineMs.TryGetValue(dialogId, out var lengthMs))
+        {
+            _talkUntil = Math.Max(_talkUntil, Shard.CurrentTimeLong + delayMs + lengthMs);
+        }
+
         if (delayMs == 0)
         {
             DialogLines.PlayAll(Shard, Players, dialogId);
@@ -1618,9 +1794,10 @@ public class CrashDown : BaseEncounter, IInteractionHandler
         }
 
         var showBar = (ushort)(_dropship != null && _phase is Phase.Defend or Phase.Repair or Phase.Boss ? 1 : 0);
-        if (_arcShown && _viewers.Count > 0 && (_arcView.activity_stringProp != _arcActivity || _arcView.healthbar_1_visibleProp != showBar))
+        var shown = ShownActivity;
+        if (_arcShown && _viewers.Count > 0 && (_arcView.activity_stringProp != shown || _arcView.healthbar_1_visibleProp != showBar))
         {
-            _arcView.activity_stringProp = _arcActivity;
+            _arcView.activity_stringProp = shown;
             _arcView.activity_visibleProp = 1;
             _arcView.healthbar_1_visibleProp = showBar;
             if (showBar == 1)
@@ -1641,8 +1818,8 @@ public class CrashDown : BaseEncounter, IInteractionHandler
         if (added.Count > 0)
         {
             _arcView.ClearViewChanges();
-            var full = new ArcView { arc_nameProp = ArcName, activity_stringProp = _arcActivity, activity_visibleProp = 1, healthbar_1_visibleProp = 0 };
-            _arcView.activity_stringProp = _arcActivity;
+            var full = new ArcView { arc_nameProp = ArcName, activity_stringProp = shown, activity_visibleProp = 1, healthbar_1_visibleProp = 0 };
+            _arcView.activity_stringProp = shown;
             _arcView.ClearViewChanges();
             var size = full.GetPackedChangesSize();
             var values = new byte[size];

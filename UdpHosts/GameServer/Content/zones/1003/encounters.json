@@ -1,0 +1,116 @@
+{
+  "$schema": "../../schemas/encounters.schema.json",
+  "encounters": [
+    {
+      "type": "crash-down",
+      "id": "crash-down",
+      "wave_gates": [
+        {
+          "name": "vague.001",
+          "position": [-41.157, -62.652, 83.55],
+          "orientation": [0.0, 0.0, 0.65287, 0.75747]
+        },
+        {
+          "name": "vague.002",
+          "position": [-16.0, -7.963, 103.55],
+          "orientation": [0.0, 0.0, 0.0, 1.0]
+        },
+        {
+          "name": "vague.003",
+          "position": [-41.257, -85.474, 83.8],
+          "orientation": [0.0, 0.0, 0.0, 1.0]
+        },
+        {
+          "name": "vague.004",
+          "position": [-20.228, -123.372, 83.952],
+          "orientation": [0.1143797, 0.0, 0.0, 0.9934371]
+        },
+        {
+          "name": "vague.005",
+          "position": [32.947, -139.754, 96.579],
+          "orientation": [-0.0414599, -0.0023, -0.0001, 0.9991375]
+        },
+        {
+          "name": "vague.006",
+          "position": [3.309, -69.356, 83.505],
+          "orientation": [0.00302, -0.00774, 0.00025, 0.9999655]
+        },
+        {
+          "name": "vague.007",
+          "position": [-63.046, -138.834, 96.8],
+          "orientation": [0.0, 0.0, 0.0, 1.0]
+        }
+      ],
+      "part_points": [
+        {
+          "name": "piece.001",
+          "position": [-67.81, -142.732, 96.8],
+          "orientation": [0.0, 0.0, -0.2415402, 0.9703908]
+        },
+        {
+          "name": "piece.002",
+          "position": [37.439, -136.774, 96.753],
+          "orientation": [-0.01427, -0.0356301, -0.00051, 0.999263]
+        },
+        {
+          "name": "piece.003",
+          "position": [-12.968, -5.005, 91.8],
+          "orientation": [0.0, 0.0, 0.3397816, 0.9405044]
+        },
+        {
+          "name": "piece.004",
+          "position": [-25.775, -86.712, 86.691],
+          "orientation": [-0.0257901, 0.01073, 0.1233303, 0.9919725]
+        }
+      ],
+      "guard_points": [],
+      "walls": [],
+      "landing": {
+        "position": [2.49, -139.21, 93.26],
+        "orientation": [0.0, 0.0, -0.0661301, 0.997811]
+      },
+      "boss": {
+        "position": [27.037, -95.311, 83.58],
+        "orientation": [0.02001, -0.01435, -0.6087388, 0.7929885]
+      },
+      "departure": {
+        "position": [88.277, -783.524, 203.4],
+        "orientation": [0.0, 0.0, 0.0, 1.0]
+      },
+      "wreck": {
+        "type": 0,
+        "position": [-11.358, -82.473, 91.055],
+        "orientation": [0.1401594, -0.2175836, 0.8120332, 0.5230821]
+      },
+      "explosives": {
+        "position": [-18.394, -86.022, 89.373],
+        "orientation": [0.0, 0.0, 0.6277902, 0.7783826]
+      },
+      "oilspill": {
+        "position": [-13.899, -77.647, 88.549],
+        "orientation": [0.02264, -0.05368, -0.2334599, 0.9706196]
+      },
+      "door": {
+        "position": [-12.454, -81.686, 89.424],
+        "orientation": [0.0, 0.0, 0.2433827, 0.9699303]
+      },
+      "rivers": {
+        "position": [-20.108, -73.835, 83.797],
+        "orientation": [0.00926, 0.00556, -5e-05, 0.9999417]
+      },
+      "settings": {
+        "defend_seconds": 240,
+        "parts_needed": 4,
+        "darkslip_seconds": 420,
+        "leave_seconds": 120,
+        "wave_seconds": 30,
+        "repair_wave_seconds": 45,
+        "max_alive": 6,
+        "guards_per_point": 4,
+        "extra_alive_per_player": 3,
+        "health_per_extra_player": 0.5,
+        "hardcore_level": 40
+      }
+    }
+  ]
+}

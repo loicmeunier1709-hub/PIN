@@ -24,8 +24,12 @@ public class Thumper : BaseEncounter, IInteractionHandler
 {
     private const uint CrystiteId = 10;
     private const float RewardRange = 60f;
-    private const ulong FirstWaveDelayMs = 20_000;
-    private const ulong WaveIntervalMs = 50_000;
+    private const ulong FirstWaveDelayMs = 15_000;   // was 20 s
+    private const ulong WaveIntervalMs = 40_000;     // was 50 s
+
+    // Bigger waves than the first version (2 + tier + wave / 2), with a cap so a long thump doesn't pile up too many
+    private const float WaveSizeFactor = 2f;
+    private const int MaxWaveAlive = 24;
 
     // Creatures this close to the thumper hit it, each for a share of its health per second
     private const float AttackRange = 12f;
@@ -146,22 +150,57 @@ public class Thumper : BaseEncounter, IInteractionHandler
     private void SpawnWave()
     {
         _wave++;
-        var count = 2 + _thumper.Tier + (_wave / 2);
+        _waveNpcs.RemoveAll(npc => npc == null || !npc.IsAlive || !Shard.Entities.ContainsKey(npc.EntityId));
+        var count = (int)MathF.Round((2 + _thumper.Tier + (_wave / 2)) * WaveSizeFactor);
+        count = Math.Min(count, MaxWaveAlive - _waveNpcs.Count);
         var level = (byte)Math.Clamp((int)(_thumper.Owner?.Level ?? 10), 1, 50);
         var center = _thumper.Position;
 
+        // A wave comes from one or two directions, like a pack drawn by the noise, not from everywhere at once
+        var side = (float)(Rng.NextDouble() * MathF.Tau);
         for (var i = 0; i < count; i++)
         {
-            var angle = (float)(Rng.NextDouble() * MathF.Tau);
+            var angle = side + (i % 2 == 0 ? 0f : MathF.PI * 0.6f) + (float)((Rng.NextDouble() - 0.5) * 0.9);
             var distance = 30f + ((float)Rng.NextDouble() * 15f);
-            var spot = center + new Vector3(MathF.Cos(angle) * distance, MathF.Sin(angle) * distance, 2f);
             var monster = _waveMonsters[Rng.Next(_waveMonsters.Length)];
+            var spot = SpawnSpot(center + new Vector3(MathF.Cos(angle) * distance, MathF.Sin(angle) * distance, 0f), BodySize.ForMonster(monster).Radius);
             var npc = Shard.EntityMan.SpawnCharacter(monster, spot, level: level);
+            if (npc == null)
+            {
+                continue;
+            }
+
             _waveNpcs.Add(npc);
             Shard.AI.MoveTo(npc, center);
         }
 
         Shard.Logger.Information("Thumper {Id} drew wave {Wave}: {Count} creatures at level {Level}", EntityId, _wave, count, level);
+    }
+
+    // On the navmesh for the monster's size and on the real ground (the old spot was 2 m above the thumper's height,
+    // so floating or inside a hill), away from rocks when it can
+    private Vector3 SpawnSpot(Vector3 wanted, float radius)
+    {
+        var mesh = Shard.Navigation?.For(radius).Mesh;
+        for (var attempt = 0; attempt < 6; attempt++)
+        {
+            var point = wanted + new Vector3(((float)Rng.NextDouble() - 0.5f) * attempt * 3f, ((float)Rng.NextDouble() - 0.5f) * attempt * 3f, 0f);
+            var near = point;
+            var onMesh = mesh is { IsLoaded: true } && mesh.FindNearestPoly(point, 10f, out _, out near);
+            var start = onMesh ? near + (Vector3.UnitZ * 1.5f) : point + (Vector3.UnitZ * 40f);
+            if (!Shard.Physics.TryFindSurfaceSpawn(start, -Vector3.UnitZ, onMesh ? 3f : 80f, 0.5f, 0.5f, 0, out var ground))
+            {
+                continue;
+            }
+
+            var up = ground + (Vector3.UnitZ * 0.3f);
+            if (!Shard.Physics.SegmentRayCast(up, up + (Vector3.UnitZ * (2.2f + radius)), 0, ignoreNpcs: true).Hit)
+            {
+                return ground;
+            }
+        }
+
+        return wanted + (Vector3.UnitZ * 2f);
     }
 
     private void Reward(float progress)

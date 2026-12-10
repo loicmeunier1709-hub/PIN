@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Threading;
 using GameServer.Entities.Character;
+using GameServer.Navigation;
 using GameServer.Systems.Ai;
 using Serilog;
 using Shared.Content;
@@ -24,6 +25,14 @@ public sealed class PopulationDirector
     // Room left between two bodies. Bodies that start inside each other get thrown into the air by the physics.
     private const float _memberGap = 1f;
     private const int _placementAttempts = 10;
+
+    // Room around a spawned body: rays at knee and chest height in 8 directions, a little longer than the body radius,
+    // plus one up for overhangs. Any hit means a wall, rock or tree is too close and the spot is tried again elsewhere.
+    private const float _clearanceMargin = 0.4f;
+    private const float _clearanceHeadroom = 2.2f;
+    private static readonly Vector3[] _clearanceDirections = Enumerable.Range(0, 8)
+        .Select(i => new Vector3(MathF.Cos(i * MathF.PI / 4f), MathF.Sin(i * MathF.PI / 4f), 0f))
+        .ToArray();
 
     // How far below and above a polygon's points the navmesh search reaches, hills inside the polygon included
     private const float _polygonNavMeshSearch = 50f;
@@ -284,25 +293,61 @@ public sealed class PopulationDirector
     }
 
     // Takes the candidate with the most room to the members placed so far, if none leaves the gap
+    // Takes a candidate with room all around the body (no wall or rock inside it) and the most room to the members placed
+    // so far. Big monsters look on the navmesh baked for their size.
     private Vector3 PlaceMember(Vector3 spot, float spread, float radius, List<(Vector3 Position, float Radius)> placed)
     {
-        var best = spot;
-        var bestOnNavMesh = false;
+        var mesh = _shard.Navigation.For(radius).Mesh;
+        var best = Vector3.Zero;
+        var bestBlocked = int.MaxValue;
         var bestGap = float.MinValue;
-        for (var attempt = 0; attempt < _placementAttempts && bestGap < _memberGap; attempt++)
+        for (var attempt = 0; attempt < _placementAttempts * 2 && (bestBlocked > 0 || bestGap < _memberGap); attempt++)
         {
-            var candidate = PointNear(spot, spread, out var onNavMesh);
-            var gap = placed.Count == 0 ? float.MaxValue : placed.Min(other => Vector3.Distance(other.Position, candidate) - other.Radius - radius);
-            if (gap > bestGap)
+            var candidate = PointNear(spot, spread, out var onNavMesh, mesh);
+            var grounded = Ground(candidate, onNavMesh);
+            var blocked = Blocked(grounded, radius);
+            var gap = placed.Count == 0 ? float.MaxValue : placed.Min(other => Vector3.Distance(other.Position, grounded) - other.Radius - radius);
+            if (blocked < bestBlocked || (blocked == bestBlocked && gap > bestGap))
             {
-                best = candidate;
-                bestOnNavMesh = onNavMesh;
+                best = grounded;
+                bestBlocked = blocked;
                 bestGap = gap;
             }
         }
 
+        if (bestBlocked > 0)
+        {
+            _logger.Debug("Spawn near {Spot}: no spot fully clear for a body of {Radius} m, using the least blocked one ({Blocked} rays)", spot, radius, bestBlocked);
+        }
+
         placed.Add((best, radius));
-        return Ground(best, bestOnNavMesh);
+        return best;
+    }
+
+    // How many clearance rays around a body standing at this spot hit something (0 = free all around)
+    private int Blocked(Vector3 ground, float radius)
+    {
+        var blocked = 0;
+        var reach = radius + _clearanceMargin;
+        foreach (var height in new[] { 0.6f, 1.4f })
+        {
+            var from = ground + (Vector3.UnitZ * height);
+            foreach (var dir in _clearanceDirections)
+            {
+                if (_shard.Physics.SegmentRayCast(from, from + (dir * reach), 0, ignoreNpcs: true).Hit)
+                {
+                    blocked++;
+                }
+            }
+        }
+
+        var up = ground + (Vector3.UnitZ * 0.3f);
+        if (_shard.Physics.SegmentRayCast(up, up + (Vector3.UnitZ * (_clearanceHeadroom + radius)), 0, ignoreNpcs: true).Hit)
+        {
+            blocked += 4;
+        }
+
+        return blocked;
     }
 
     private Vector3 PointIn(RegionShape shape)
@@ -336,7 +381,7 @@ public sealed class PopulationDirector
         return polygon.Middle;
     }
 
-    private Vector3 PointNear(Vector3 center, float radius, out bool onNavMesh)
+    private Vector3 PointNear(Vector3 center, float radius, out bool onNavMesh, NavMeshService mesh = null)
     {
         onNavMesh = false;
         if (radius <= 0)
@@ -344,7 +389,7 @@ public sealed class PopulationDirector
             return center;
         }
 
-        if (_shard.Navigation.Default.Mesh.TryFindRandomPointWithinCircle(center, radius, out var point))
+        if ((mesh ?? _shard.Navigation.Default.Mesh).TryFindRandomPointWithinCircle(center, radius, out var point))
         {
             onNavMesh = true;
             return point;

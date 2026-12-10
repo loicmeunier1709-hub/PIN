@@ -410,6 +410,28 @@ public class EntityManager
         return replacement;
     }
 
+    // A town vendor at the level of its area (the top of the area's level range in 1.7), standing on the ground at a map position, selling what VendorCatalog has for its monster's vendor id.
+    // Without a height the first surface from above is used, which can be a roof: give the height (\pos) for those.
+    private void SpawnTownVendor(uint monster, byte level, Vector2 at, float? height = null)
+    {
+        var vendorId = SDBInterface.GetMonster(monster)?.VendorId ?? 0;
+        var ground = height ?? _shard.Physics.SampleGroundHeight(new Vector3(at, 600f), 0f, 800f) ?? 440f;
+        var vendor = SpawnCharacter(monster, new Vector3(at, ground + 0.2f), level: level, orientation: Quaternion.Identity);
+        if (vendor == null)
+        {
+            return;
+        }
+
+        vendor.Interaction = new InteractionComponent { Type = InteractionType.Vendor, VendorId = vendorId };
+        vendor.SetHostilityInfo(vendor.HostilityInfo with { FactionId = 1 });
+        if (vendor.NpcMovement is { } movement)
+        {
+            movement.Passive = true;
+        }
+
+        _logger.Information("Vendor {VendorId} (monster {Monster}) at [{X:0.0}, {Y:0.0}, {Z:0.0}]", vendorId, monster, at.X, at.Y, ground);
+    }
+
     // TODO: Remove these in favor of using the files
     public void TempSpawnTestEntities()
     {
@@ -427,6 +449,41 @@ public class EntityManager
 
             // Datapad
             SpawnCarryable(26, new Vector3(160.3f, 250.3f, 491.93f));
+
+            // The ARES Supply Officers of Coral Forest at their 1.7 spots, they sell for Crystite (VendorCatalog).
+            // Spawned once the shard runs, the ground under each is sampled then.
+            _shard.Post(() => SpawnTownVendor(956, 5, new Vector2(-369f, -455f)));   // Supply Officer Cross
+            _shard.Post(() => SpawnTownVendor(1709, 14, new Vector2(-327f, 726f)));   // Supply Officer Booker
+            _shard.Post(() => SpawnTownVendor(957, 16, new Vector2(-1737f, 1331f), 499f));   // Supply Officer Hooker (the guide says -1323, Thump Dump is at +1331)
+            _shard.Post(() => SpawnTownVendor(1710, 18, new Vector2(-1522f, 424f)));   // Supply Officer Cook
+            _shard.Post(() => SpawnTownVendor(1821, 19, new Vector2(-1140f, -69f)));   // Supply Officer Chan
+            _shard.Post(() => SpawnTownVendor(954, 22, new Vector2(-1087f, -910f)));   // Supply Officer McFinn
+            _shard.Post(() => SpawnTownVendor(1822, 24, new Vector2(-303f, -850f), 415f));   // Supply Officer Stocks
+            _shard.Post(() => SpawnTownVendor(958, 26, new Vector2(689f, -1499f)));   // Supply Officer "Jabs"
+            _shard.Post(() => SpawnTownVendor(2177, 28, new Vector2(160f, -1865f)));   // Supply Officer Balanon
+            _shard.Post(() => SpawnTownVendor(1823, 30, new Vector2(-919f, -1604f)));   // Supply Officer "Shadow"
+        }
+
+        // Sertao: its ARES Supply Officers (Dredge, Andreev Station, The Nest, Lab 16, Tecumseh Airbase, FOB Sagan)
+        if (_shard.ZoneId == 1030)
+        {
+            _shard.Post(() => SpawnTownVendor(1933, 31, new Vector2(463f, -1000f)));   // Supply Officer Jones
+            _shard.Post(() => SpawnTownVendor(1934, 33, new Vector2(710f, 408f)));   // Supply Officer Schwartz
+            _shard.Post(() => SpawnTownVendor(1935, 34, new Vector2(-166f, 1227f)));   // Supply Officer "Raptor"
+            _shard.Post(() => SpawnTownVendor(1937, 36, new Vector2(-915f, 1046f)));   // Supply Officer White
+            _shard.Post(() => SpawnTownVendor(1939, 38, new Vector2(-1404f, 15f)));   // Supply Officer Owens
+            _shard.Post(() => SpawnTownVendor(1936, 40, new Vector2(-466f, -278f)));   // Supply Officer Bender
+        }
+
+        // Devil's Tusk: its ARES Supply Officers (FOB Harpoon, Sensor Array, Crossroads, Kanaloa, Stronghold)
+        if (_shard.ZoneId == 162)
+        {
+            _shard.Post(() => SpawnTownVendor(1940, 41, new Vector2(764f, -269f)));   // Supply Officer Wachi
+            _shard.Post(() => SpawnTownVendor(1942, 41, new Vector2(1279f, 477f)));   // Supply Officer Reed
+            _shard.Post(() => SpawnTownVendor(1941, 43, new Vector2(531f, 669f)));   // Supply Officer Smith
+            _shard.Post(() => SpawnTownVendor(1943, 45, new Vector2(7f, 799f)));   // Supply Officer Bryson
+            _shard.Post(() => SpawnTownVendor(1944, 45, new Vector2(-1112f, 282f)));   // Supply Officer Mandel
+            _shard.Post(() => SpawnTownVendor(1945, 45, new Vector2(-1155f, 284f)));   // Supply Officer Wyland
         }
 
         // Checkerboard (Crash Down runs its own mission now)

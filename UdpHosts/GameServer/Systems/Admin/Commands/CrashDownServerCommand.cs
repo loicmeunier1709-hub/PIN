@@ -49,6 +49,11 @@ public class CrashDownServerCommand : ServerCommand
             case "step":
                 SourceFeedback(mission.JumpTo(parameters.Length > 1 ? parameters[1].ToLowerInvariant() : string.Empty, context.SourcePlayer?.CharacterEntity?.Position ?? System.Numerics.Vector3.Zero), context);
                 break;
+            case "hardcore":
+            case "hc":
+                global::GameServer.Systems.Encounters.Encounters.CrashDown.Hardcore = parameters.Length > 1 ? parameters[1].ToLowerInvariant() is "on" or "1" or "oui" : !global::GameServer.Systems.Encounters.Encounters.CrashDown.Hardcore;
+                SourceFeedback(global::GameServer.Systems.Encounters.Encounters.CrashDown.Hardcore ? "Crash Down HARDCORE : monstres niveau 40, plus nombreux, vagues plus rapides (pour les prochains monstres qui apparaissent)." : "Crash Down en mode normal.", context);
+                break;
             case "vite":
                 global::GameServer.Systems.Encounters.Encounters.CrashDown.Fast = !global::GameServer.Systems.Encounters.Encounters.CrashDown.Fast;
                 SourceFeedback(global::GameServer.Systems.Encounters.Encounters.CrashDown.Fast ? "Mode test : défense de 30 s." : "Mode normal : défense de 4 min.", context);

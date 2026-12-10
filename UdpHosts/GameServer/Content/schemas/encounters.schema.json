@@ -22,6 +22,9 @@
           },
           {
             "$ref": "#/$defs/watchtower_capture"
+          },
+          {
+            "$ref": "#/$defs/crash_down"
           }
         ]
       }
@@ -200,6 +203,58 @@
         "terminal",
         "melding_position"
       ],
+      "additionalProperties": false
+    },
+    "crash_down": {
+      "type": "object",
+      "description": "The Crash Down story mission: where its objects stand and its tunable numbers, the flow is in the server's CrashDown encounter",
+      "properties": {
+        "type": { "const": "crash-down" },
+        "id": { "$ref": "common.schema.json#/$defs/id" },
+        "wreck": { "$ref": "#/$defs/placed_object", "description": "The wreck, type is the SDB deployable of its model" },
+        "door": { "$ref": "common.schema.json#/$defs/pose" },
+        "explosives": { "$ref": "common.schema.json#/$defs/pose" },
+        "landing": { "$ref": "common.schema.json#/$defs/pose" },
+        "departure": { "$ref": "common.schema.json#/$defs/pose" },
+        "oilspill": { "$ref": "common.schema.json#/$defs/pose" },
+        "rivers": { "$ref": "common.schema.json#/$defs/pose" },
+        "boss": { "$ref": "common.schema.json#/$defs/pose" },
+        "wave_gates": { "type": "array", "items": { "$ref": "#/$defs/named_pose" } },
+        "part_points": { "type": "array", "items": { "$ref": "#/$defs/named_pose" } },
+        "guard_points": { "type": "array", "items": { "$ref": "#/$defs/named_pose" } },
+        "walls": { "type": "array", "items": { "$ref": "#/$defs/named_pose" } },
+        "settings": {
+          "type": "object",
+          "properties": {
+            "defend_seconds": { "$ref": "common.schema.json#/$defs/uint32" },
+            "parts_needed": { "$ref": "common.schema.json#/$defs/uint32" },
+            "darkslip_seconds": { "$ref": "common.schema.json#/$defs/uint32" },
+            "leave_seconds": { "$ref": "common.schema.json#/$defs/uint32" },
+            "wave_seconds": { "$ref": "common.schema.json#/$defs/uint32" },
+            "repair_wave_seconds": { "$ref": "common.schema.json#/$defs/uint32" },
+            "max_alive": { "$ref": "common.schema.json#/$defs/uint32" },
+            "guards_per_point": { "$ref": "common.schema.json#/$defs/uint32" },
+            "extra_alive_per_player": { "$ref": "common.schema.json#/$defs/uint32" },
+            "health_per_extra_player": { "type": "number", "minimum": 0 },
+            "hardcore_level": { "type": "integer", "minimum": 1, "maximum": 255 }
+          },
+          "additionalProperties": false
+        },
+        "source": { "$ref": "common.schema.json#/$defs/source" },
+        "edited": { "$ref": "common.schema.json#/$defs/edited" },
+        "notes": { "$ref": "common.schema.json#/$defs/notes" }
+      },
+      "required": ["type", "id"],
+      "additionalProperties": false
+    },
+    "named_pose": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "position": { "$ref": "common.schema.json#/$defs/vector3" },
+        "orientation": { "$ref": "common.schema.json#/$defs/quaternion" }
+      },
+      "required": ["name", "position"],
       "additionalProperties": false
     },
     "placed_object": {
