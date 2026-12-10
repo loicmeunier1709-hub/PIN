@@ -249,11 +249,13 @@ public class Thumper : BaseEncounter, IInteractionHandler
             if (crystite > 0)
             {
                 player.Inventory.AddResource(CrystiteId, crystite);
+                Rewards.RewardHud.Pickup(player, CrystiteId, crystite, SimulateLootPickup.Type.EncounterReward);
             }
 
             foreach (var (ore, amount) in dug)
             {
                 player.Inventory.AddResource(ore, amount);
+                Rewards.RewardHud.Pickup(player, ore, amount, SimulateLootPickup.Type.EncounterReward);
             }
 
             Shard.Chat.SendToPlayer(

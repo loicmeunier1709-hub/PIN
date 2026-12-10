@@ -9,6 +9,8 @@ using GameServer.Entities.Carryable;
 using GameServer.Entities.Character;
 using GameServer.Enums;
 using GameServer.Systems.Crafting;
+using GameServer.Systems.Encounters;
+using GameServer.Systems.Rewards;
 using Serilog;
 
 namespace GameServer.Systems.Otto;
@@ -56,6 +58,7 @@ public sealed class OttoDirector
     private const uint TextProtectEngineer = 214712;    // "Defend the Accord Engineer"
     private const uint TextDefendZone = 201941;         // "Defend Zone"
     private const uint TextRetrieveCrystals = 415948;   // "Retrieve Crystals"
+    private const uint TextAresJobComplete = 219520;    // "ARES Job Complete", title of the reward screen
 
     // Accord engineers, for "Defend the Accord Engineer"
     private static readonly uint[] _engineers = [288, 316, 319, 1481];
@@ -537,6 +540,10 @@ public sealed class OttoDirector
                 });
                 player.Inventory.AddResource(CrystiteId, crystite);
                 Tell(player, $"[ARES] Contrat rempli ! (+{crystite} Crystite)");
+
+                // The game's reward screen ("ARES Job Complete", the Crystite won, the time it took) and the Crystite flying to the HUD
+                RewardHud.Screen(player, TextAresJobComplete, [(CrystiteId, crystite)], [(RewardStatNames.Time, MathF.Floor((_shard.CurrentTimeLong - evt.Start) / 1000f))]);
+                RewardHud.Pickup(player, CrystiteId, crystite, AeroMessages.GSS.Character.Event.SimulateLootPickup.Type.MissionReward);
             }
         }
 

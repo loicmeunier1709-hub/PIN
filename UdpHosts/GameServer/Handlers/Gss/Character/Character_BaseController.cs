@@ -73,11 +73,16 @@ public static partial class Character_BaseController
             else if (SDBInterface.GetRootItem(offer.ItemSdbId) is { } rootItem && ((ItemFlags)rootItem.Flags).HasFlag(ItemFlags.Resource))
             {
                 player.Inventory.AddResource(offer.ItemSdbId, 1);
+                if (player is INetworkPlayer buyer) { global::GameServer.Systems.Rewards.RewardHud.Pickup(buyer, offer.ItemSdbId, 1); }
             }
             else if (player.Inventory.CreateItem(offer.ItemSdbId) == 0)
             {
                 player.Inventory.AddResource(offer.CurrencySdbId, offer.Amount);
                 code = "ERR_UNKNOWN";
+            }
+            else
+            {
+                if (player is INetworkPlayer buyer) { global::GameServer.Systems.Rewards.RewardHud.Pickup(buyer, offer.ItemSdbId, 1); }
             }
         }
 
