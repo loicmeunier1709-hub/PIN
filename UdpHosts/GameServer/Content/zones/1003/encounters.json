@@ -99,9 +99,9 @@
         "orientation": [0.00926, 0.00556, -5e-05, 0.9999417]
       },
       "settings": {
-        "defend_seconds": 240,
+        "defend_seconds": 270,
         "parts_needed": 4,
-        "darkslip_seconds": 420,
+        "darkslip_seconds": 600,
         "leave_seconds": 120,
         "wave_seconds": 30,
         "repair_wave_seconds": 45,

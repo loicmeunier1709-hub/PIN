@@ -419,11 +419,13 @@ public class CrashDown : BaseEncounter, IInteractionHandler
 
         SyncDropshipHealth();
         UpdateArcFrame();
+        UpdateHudTimer(currentTime);
         UpdateMarkers();
     }
 
     private void Begin(ulong currentTime)
     {
+        _missionStart = currentTime;
         SetPhase(Phase.Arrival, currentTime, TextWaitLand);
         Board(currentTime);
         Say(LineFlight, 2_000);
@@ -435,6 +437,12 @@ public class CrashDown : BaseEncounter, IInteractionHandler
 
     private void SetPhase(Phase phase, ulong currentTime, uint activity)
     {
+        // 1.7: each big objective done showed "Objective Complete" with its XP (+335 after the defence)
+        if (_phase is Phase.Defend or Phase.Repair or Phase.Boss && phase > _phase)
+        {
+            ObjectiveReward();
+        }
+
         _phase = phase;
         _phaseStart = currentTime;
         _arcActivity = activity;
@@ -922,6 +930,67 @@ public class CrashDown : BaseEncounter, IInteractionHandler
     }
 
     // The mission's top timers ("Darkslip Arrival Time", "Dropship Leaves in"), told in the chat each minute then at 30 and 10 s
+    // The countdown at the top middle of the screen, as in 1.7: "Defend the Dropship" while defending, "Time Remaining"
+    // until the Darkslip arrives, "Dropship Leaves in:" for the escape
+    private const uint TimerDefend = 210670;      // "Defend the Dropship"
+    private const uint TextObjectiveComplete = 10293;   // "Objective Complete"
+    private const uint TextMissionComplete = 10292;     // "Mission Complete"
+    private const uint ObjectiveXp = 335;
+    private const uint MissionXp = 2500;
+    private ulong _missionStart;
+
+    // The XP of a finished objective, with the game's "Objective Complete" notice (its reward screen)
+    private void ObjectiveReward()
+    {
+        foreach (var player in Players)
+        {
+            Shard.Progression.AwardXp(player, ObjectiveXp, uiType: global::GameServer.Systems.Progression.XpRewardUiType.FromMission);
+            Rewards.RewardHud.Screen(player, TextObjectiveComplete, [], [(RewardStatNames.ExperiencePoints, ObjectiveXp)], 2, ObjectiveXp);
+        }
+    }
+    private const uint TimerRemaining = 180519;   // "Time Remaining"
+    private const uint TimerLeaves = 210671;      // "Dropship Leaves in:"
+    private HudTimerEncounter _hudTimer;
+
+    private void UpdateHudTimer(ulong currentTime)
+    {
+        var (label, endsAt) = _phase switch
+        {
+            Phase.Defend => (TimerDefend, _phaseStart + DefendMs),
+            Phase.Repair or Phase.Boss when _darkslipAt > currentTime => (TimerRemaining, _darkslipAt),
+            Phase.Escape => (TimerLeaves, _phaseStart + LeaveMs),
+            _ => (0u, 0UL),
+        };
+
+        // A new player in the mission gets it too: shown again to everyone
+        var viewers = Players.ToHashSet();
+        if (_hudTimer != null && _hudTimer.Label == label && _hudTimer.EndsAtMs == endsAt && _hudTimer.Participants.SetEquals(viewers))
+        {
+            return;
+        }
+
+        ShowHudTimer(label, endsAt);
+    }
+
+    private void ShowHudTimer(uint label, ulong endsAt)
+    {
+        if (_hudTimer != null)
+        {
+            Shard.EncounterMan.Remove(_hudTimer);
+            _hudTimer = null;
+        }
+
+        var viewers = Players.ToHashSet();
+        if (label == 0 || viewers.Count == 0)
+        {
+            return;
+        }
+
+        var guid = Shard.GetNextGuid((byte)AeroMessages.Common.Controller.Encounter);
+        _hudTimer = new HudTimerEncounter(Shard, guid, viewers, label, endsAt);
+        Shard.EncounterMan.Add(guid, _hudTimer);
+    }
+
     private void TimerChat(ulong currentTime, ulong at, string label)
     {
         var left = (int)Math.Ceiling(((long)at - (long)currentTime) / 1000.0);
@@ -1149,9 +1218,16 @@ public class CrashDown : BaseEncounter, IInteractionHandler
             Shard.EntityMan.Remove(npc);
         }
 
+        var seconds = MathF.Floor((currentTime - _missionStart) / 1000f);
         foreach (var player in Players)
         {
             Shard.Chat.SendToPlayer("Mission accomplie : vous êtes à bord, la navette d'Oilspill décolle vers New Eden.", ChatChannel.Zone, player);
+
+            // "Mission Complete", the mission XP and the mission reward screen
+            var winner = player;
+            Shard.Progression.AwardXp(player, MissionXp, uiType: global::GameServer.Systems.Progression.XpRewardUiType.FromMission);
+            Shard.Post(() => Rewards.RewardHud.Banner(Shard, winner, TextMissionComplete), 1_500);
+            Shard.Post(() => Rewards.RewardHud.Screen(winner, ArcName, [], [(RewardStatNames.Time, seconds), (RewardStatNames.ExperiencePoints, MissionXp)], 2, MissionXp), 5_500);
         }
 
         // Everyone back to the open world once the dropship is gone
@@ -1169,6 +1245,7 @@ public class CrashDown : BaseEncounter, IInteractionHandler
 
     private void Cleanup()
     {
+        ShowHudTimer(0, 0);
         Unload();
         RemoveShip();
         foreach (var npc in _bugs)
