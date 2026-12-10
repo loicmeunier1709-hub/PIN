@@ -5,7 +5,7 @@ using GameServer.Systems.Otto;
 namespace GameServer.Systems.Admin.Commands;
 
 /// <summary>Otto, the activity director: on/off, its state, or an event right now near you for testing</summary>
-[ServerCommand("Otto, événements aléatoires : otto | otto on|off | otto embuscade | otto allie | otto stop", "otto [on|off|embuscade|allie|stop]", "otto")]
+[ServerCommand("Otto, missions ARES aléatoires : otto | otto on|off | otto embuscade|allie|defense|cristaux | otto stop", "otto [on|off|embuscade|allie|defense|cristaux|stop]", "otto")]
 public class OttoServerCommand : ServerCommand
 {
     public override void Execute(string[] parameters, ServerCommandContext context)
@@ -22,7 +22,7 @@ public class OttoServerCommand : ServerCommand
                 otto.StopAll();
                 SourceFeedback("Événements d'Otto en cours arrêtés.", context);
                 return;
-            case "embuscade" or "allie" or "allié" or "secours":
+            case "embuscade" or "allie" or "allié" or "secours" or "soutien" or "defense" or "défense" or "zone" or "cristaux" or "recuperation" or "récupération":
                 if (context.SourcePlayer is not INetworkPlayer player || player.CharacterEntity == null)
                 {
                     SourceFeedback("Il faut un personnage en jeu.", context);
