@@ -23,7 +23,7 @@ namespace GameServer.Systems.Otto;
 ///     player around, and only starts when someone gets there; whoever comes along while it runs joins it. When everyone
 ///     leaves a running mission, it goes back to waiting for the next one to come. Four contracts:
 ///     Ambush (a pack of the area's creatures comes at whoever arrives), Rescue (an Accord engineer fighting a pack, to keep
-///     alive), Defense (hold a zone against waves) and Recovery (pick up the crystite cores scattered around a spot).
+///     alive), Defense (hold a zone against waves) and Recovery (kill the creatures of a spot, they drop the crystite cores to pick up).
 ///     The creatures are the ones of the nearest spawn region, at its level. The mission frame shows "ARES Mission" and
 ///     the objective, the chat tells the details, and the game's banners, XP popup and mission reward screen show the end.
 ///     No mission is posted in towns and outposts. The live game's Otto ran on the servers only, so the contracts, timings
@@ -61,9 +61,10 @@ public sealed class OttoDirector
     private const ulong _defendWaveMs = 30_000;
     private const ulong _emptyZoneMs = 20_000;
 
-    // Recovery: crystite cores to pick up
+    // Recovery: the creatures drop crystite cores to pick up
     private const uint CrystiteCoreCarryable = 30;      // "Crystite Core"
     private const int _coresNeeded = 5;
+    private const ulong _recoveryWaveMs = 15_000;       // creatures with more cores, when those left can't make it
 
     // Data pad and payload: carried to an arcporting pylon
     private const uint ArcportingPylon = 721;           // "Arcporting Pylon"
@@ -524,7 +525,7 @@ public sealed class OttoDirector
         OttoEventKind.DataPad => "[ARES] Récupère la tablette de données (touche E) et apporte-la au pylône d'arcportage.",
         OttoEventKind.Payload => $"[ARES] Apporte les {_payloadNeeded} caisses de ravitaillement au pylône d'arcportage (touche E pour les porter).",
         OttoEventKind.Manhunt => "[ARES] Un chef de meute est repéré : traverse sa garde et élimine-le.",
-        _ => $"[ARES] Ramasse {_coresNeeded} noyaux de crystite (touche E). Des créatures les gardent.",
+        _ => $"[ARES] Des créatures ont avalé des noyaux de crystite : élimine-les et ramasse les {_coresNeeded} noyaux qu'elles lâchent (touche E).",
     } + (evt.SurpriseBoss ? " Attention : une créature géante approche !" : string.Empty);
 
     // A pack of the area: `count` creatures around `around`, after `target` (a character) and heading to `goal`
@@ -592,23 +593,25 @@ public sealed class OttoDirector
         return true;
     }
 
+    // The creatures of the site carry the cores: each one killed drops one, until there are enough
     private bool ActivateRecovery(OttoEvent evt, uint[] monsters, byte level)
     {
-        for (var i = 0; i < _coresNeeded + 1; i++)
+        var count = _coresNeeded + 1 + _random.Next(0, 2) + (evt.Players.Count - 1);
+        return SpawnPack(evt, monsters, level, count, evt.Center, 8f, 25f, (float)(_random.NextDouble() * MathF.Tau), null, evt.Center, false) >= _coresNeeded;
+    }
+
+    // A creature of the mission just killed drops a crystite core where it fell, while more are needed
+    private void DropCores(OttoEvent evt)
+    {
+        foreach (var dead in evt.Hostiles.Where(n => !n.IsAlive && _shard.Entities.ContainsKey(n.EntityId)))
         {
-            if (Spot(evt.Center, 3f, 18f, i * MathF.Tau / (_coresNeeded + 1), 0.5f) is { } spot)
+            if (evt.Cores.Count + evt.Collected >= _coresNeeded)
             {
-                evt.Cores.Add(_shard.EntityMan.SpawnCarryable(CrystiteCoreCarryable, spot + new Vector3(0, 0, 0.3f)));
+                return;
             }
-        }
 
-        if (evt.Cores.Count < _coresNeeded)
-        {
-            return false;
+            evt.Cores.Add(_shard.EntityMan.SpawnCarryable(CrystiteCoreCarryable, dead.Position + new Vector3(0, 0, 0.5f)));
         }
-
-        SpawnPack(evt, monsters, level, 2 + _random.Next(0, 2) + (evt.Players.Count - 1), evt.Center, 4f, 12f, (float)(_random.NextDouble() * MathF.Tau), null, evt.Center, false);
-        return true;
     }
 
     // The mission frame for the participants, the "ARES Mission" banner a moment later. Called again when someone joins.
@@ -638,6 +641,11 @@ public sealed class OttoDirector
 
     private void UpdateActive(OttoEvent evt, ulong now)
     {
+        if (evt.Kind == OttoEventKind.Recovery)
+        {
+            DropCores(evt);
+        }
+
         evt.Hostiles.RemoveAll(n => !n.IsAlive || !_shard.Entities.ContainsKey(n.EntityId));
         evt.Players.RemoveWhere(p => p.CharacterEntity == null || !_shard.Clients.Values.Contains(p));
 
@@ -734,9 +742,15 @@ public sealed class OttoDirector
                 {
                     Succeed(evt);
                 }
-                else if (evt.Cores.Count + evt.Collected < _coresNeeded)
+                else if (evt.Hostiles.Count == 0 && evt.Cores.Count + evt.Collected < _coresNeeded && now >= evt.NextWave)
                 {
-                    Fail(evt, "[ARES] Il ne reste plus assez de noyaux. Mission échouée.");
+                    // Not enough cores left to drop: more creatures come
+                    evt.NextWave = now + _recoveryWaveMs;
+                    var anyone = evt.Players.First().CharacterEntity;
+                    var (monsters, level) = AreaMonsters(anyone);
+                    var missing = _coresNeeded - evt.Cores.Count - evt.Collected;
+                    SpawnPack(evt, monsters, level, missing + 1, evt.Center, 25f, 40f, (float)(_random.NextDouble() * MathF.Tau), anyone, evt.Center, false);
+                    TellParty(evt, "[ARES] D'autres créatures arrivent avec des noyaux.");
                 }
 
                 break;
