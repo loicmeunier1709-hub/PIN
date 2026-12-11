@@ -504,6 +504,9 @@ public sealed class NpcBehaviorSystem
         };
     }
 
+    /// <summary>Whether this NPC ever attacks (wildlife that only grazes, vendors and the like don't)</summary>
+    public static bool CanFight(CharacterEntity npc) => npc.NpcMovement is { Passive: false } comp && IsCombatCapable(comp.Behavior);
+
     private static bool IsCombatCapable(NpcBehaviorConfig config)
     {
         if (config.OffensiveResolved != null)

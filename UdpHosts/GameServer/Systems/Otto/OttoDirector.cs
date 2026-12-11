@@ -114,6 +114,9 @@ public sealed class OttoDirector
     // When no spawn region is near: Aranhas, spitters and workers
     private static readonly uint[] _fallbackMonsters = [2342, 2343, 2345];
 
+    // Creatures found never to attack (grazing wildlife): left out of the missions, for the life of the server
+    private static readonly HashSet<uint> _peaceful = new();
+
     // Towns and outposts (where the Supply Officers stand): no mission is posted this close
     private const float _townRadius = 180f;
     private static readonly Dictionary<uint, Vector2[]> _towns = new()
@@ -127,7 +130,6 @@ public sealed class OttoDirector
     private readonly ILogger _logger;
     private readonly Random _random = new();
     private readonly Dictionary<ulong, ulong> _nextOfferAt = new();     // character id -> time
-    private readonly Dictionary<ulong, string> _markersSent = new();    // character id -> markers last sent
     private readonly Dictionary<ulong, string> _nativeSent = new();     // character id -> the game's markers last placed
     private const ulong _guideMarkerId = 0x4F54544F;                   // the assistant's waypoints belong to this id
     private readonly List<OttoEvent> _events = [];
@@ -185,7 +187,6 @@ public sealed class OttoDirector
         foreach (var gone in _nextOfferAt.Keys.Where(id => !here.Contains(id)).ToList())
         {
             _nextOfferAt.Remove(gone);
-            _markersSent.Remove(gone);
             _nativeSent.Remove(gone);
         }
     }
@@ -532,6 +533,7 @@ public sealed class OttoDirector
     private int SpawnPack(OttoEvent evt, uint[] monsters, byte level, int count, Vector3 around, float min, float max, float side, CharacterEntity? target, Vector3 goal, bool fightsNpcs)
     {
         var spawned = 0;
+        var skipped = 0;
         for (var i = 0; i < count; i++)
         {
             var monster = monsters[_random.Next(monsters.Length)];
@@ -543,6 +545,27 @@ public sealed class OttoDirector
             var npc = _shard.EntityMan.SpawnCharacter(monster, spot, level: level);
             if (npc == null)
             {
+                continue;
+            }
+
+            // Wildlife that never attacks (brontodons...) is no use for a mission: remembered, and another one comes
+            if (!global::GameServer.Systems.Ai.NpcBehaviorSystem.CanFight(npc))
+            {
+                _shard.EntityMan.Remove(npc);
+                _peaceful.Add(monster);
+                _logger.Information("Otto: creature {Monster} never attacks, not used for missions", monster);
+                monsters = monsters.Where(m => !_peaceful.Contains(m)).ToArray();
+                if (monsters.Length == 0)
+                {
+                    monsters = _fallbackMonsters;
+                }
+
+                i--;
+                if (++skipped > count * 3)
+                {
+                    break;
+                }
+
                 continue;
             }
 
@@ -1228,92 +1251,18 @@ public sealed class OttoDirector
     }
 
 
-    // Each player's points on the map (the client component that shows Crash Down's markers): the posted missions around
-    // them and the details of the one they take part in, sent when they changed
+    // The map markers of each player (the game's own, see SendNativeMarkers); the assistant's waypoint goes once reached
     private void SendAllMarkers()
     {
         foreach (var player in Players())
         {
-            SendNativeMarkers(player);
             var me = player.CharacterEntity;
-            var markers = new List<(string Label, Vector3 At)>();
-            if (_shard.Story != null)
+            if (_guides.TryGetValue(me.EntityId, out var guide) && (_shard.CurrentTimeLong > guide.Until || Vector3.Distance(me.Position, guide.At) < 12f))
             {
-                markers.AddRange(_shard.Story.MarkersFor(player));
+                _guides.Remove(me.EntityId);
             }
 
-            if (_guides.TryGetValue(me.EntityId, out var guide))
-            {
-                if (_shard.CurrentTimeLong > guide.Until || Vector3.Distance(me.Position, guide.At) < 12f)
-                {
-                    _guides.Remove(me.EntityId);
-                }
-                else
-                {
-                    markers.Add((guide.Label, guide.At));
-                }
-            }
-
-            foreach (var evt in _events)
-            {
-                if (evt.State == OttoEventState.Posted)
-                {
-                    if (Vector3.Distance(evt.Center, me.Position) <= _offerVisibleRange)
-                    {
-                        markers.Add(($"Mission ARES : {KindName(evt.Kind)}", evt.Center));
-                    }
-
-                    continue;
-                }
-
-                if (!evt.Players.Contains(player))
-                {
-                    continue;
-                }
-
-                switch (evt.Kind)
-                {
-                    case OttoEventKind.Ambush:
-                        markers.AddRange(evt.Hostiles.Take(1).Select(h => ("Embuscade", h.Position)));
-                        break;
-                    case OttoEventKind.Rescue when evt.Ally != null:
-                        markers.Add(("Ingénieur de l'Accord", evt.Ally.Position));
-                        break;
-                    case OttoEventKind.Defense:
-                        markers.Add(("Zone à défendre", evt.Center));
-                        break;
-                    case OttoEventKind.Recovery:
-                        markers.AddRange(evt.Cores.Select(c => ("Noyau de crystite", c.Position)));
-                        break;
-                    case OttoEventKind.DataPad or OttoEventKind.Payload:
-                        markers.AddRange(evt.Cores.Where(c => c.Carrier == null).Select(c => (evt.Kind == OttoEventKind.DataPad ? "Tablette de données" : "Caisse de ravitaillement", c.Position)));
-                        if (evt.Pylon != null)
-                        {
-                            markers.Add(("Pylône d'arcportage", evt.Pylon.Position));
-                        }
-
-                        break;
-                    case OttoEventKind.Manhunt when evt.Chief != null:
-                        markers.Add(("Chef de meute", evt.Chief.Position));
-                        break;
-                }
-            }
-
-            var key = string.Join(";", markers.Select(m => $"{m.Label}|{MathF.Round(m.At.X / 5f)}|{MathF.Round(m.At.Y / 5f)}"));
-            if (_markersSent.TryGetValue(me.EntityId, out var sent) && sent == key)
-            {
-                continue;
-            }
-
-            // Nothing sent yet and nothing to show: leave the client's markers alone (Crash Down's, in its own zone)
-            if (!_markersSent.ContainsKey(me.EntityId) && markers.Count == 0)
-            {
-                continue;
-            }
-
-            _markersSent[me.EntityId] = key;
-            var list = markers.Select(m => new { label = m.Label, x = MathF.Round(m.At.X, 1), y = MathF.Round(m.At.Y, 1), z = MathF.Round(m.At.Z, 1) }).ToArray();
-            CraftingService.SendUi(_shard, player, new { r = "markers", list });
+            SendNativeMarkers(player);
         }
     }
 
@@ -1332,7 +1281,7 @@ public sealed class OttoDirector
             return (_fallbackMonsters, playerLevel);
         }
 
-        var monsters = region.Table.Groups.SelectMany(g => g.Members).Select(m => m.Monster).Distinct().ToArray();
+        var monsters = region.Table.Groups.SelectMany(g => g.Members).Select(m => m.Monster).Distinct().Where(m => !_peaceful.Contains(m)).ToArray();
         var level = region.Table.Level is { } range ? (byte)Math.Clamp((int)range.Pick(_random), 1, 50) : playerLevel;
         return (monsters.Length > 0 ? monsters : _fallbackMonsters, level);
     }
