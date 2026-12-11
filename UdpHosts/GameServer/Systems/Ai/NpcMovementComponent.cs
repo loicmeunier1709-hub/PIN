@@ -122,6 +122,12 @@ public sealed class NpcMovementComponent
 
     public bool Passive { get; set; }
 
+    /// <summary>
+    ///     Fights even if its behavior is a peaceful one (grazing wildlife sent by a mission): it picks targets and
+    ///     attacks with its weapon and abilities like a combat creature
+    /// </summary>
+    public bool ForceAggressive { get; set; }
+
     public ulong ProvokedBy { get; private set; }
 
     public ulong ProvokedUntil { get; private set; }

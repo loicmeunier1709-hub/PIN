@@ -548,12 +548,19 @@ public sealed class OttoDirector
                 continue;
             }
 
-            // Wildlife that never attacks (brontodons...) is no use for a mission: remembered, and another one comes
+            // Wildlife that grazes (brontodons...) fights for the mission when it has attacks; one that has none at all is
+            // no use: remembered, and another one comes
+            if (!global::GameServer.Systems.Ai.NpcBehaviorSystem.CanFight(npc) && npc.NpcMovement is { } calm && global::GameServer.Systems.Ai.NpcBehaviorSystem.HasAttack(npc))
+            {
+                calm.Passive = false;
+                calm.ForceAggressive = true;
+            }
+
             if (!global::GameServer.Systems.Ai.NpcBehaviorSystem.CanFight(npc))
             {
                 _shard.EntityMan.Remove(npc);
                 _peaceful.Add(monster);
-                _logger.Information("Otto: creature {Monster} never attacks, not used for missions", monster);
+                _logger.Information("Otto: creature {Monster} has no attack, not used for missions", monster);
                 monsters = monsters.Where(m => !_peaceful.Contains(m)).ToArray();
                 if (monsters.Length == 0)
                 {

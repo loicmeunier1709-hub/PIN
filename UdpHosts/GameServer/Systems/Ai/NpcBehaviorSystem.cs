@@ -242,7 +242,7 @@ public sealed class NpcBehaviorSystem
             }
             else
             {
-                aggro = !comp.Passive && IsCombatCapable(config) ? FindAggroTarget(npc, comp, ResolveAggroRadius(config) * comp.AggroRangeMultiplier) : null;
+                aggro = !comp.Passive && (comp.ForceAggressive || IsCombatCapable(config)) ? FindAggroTarget(npc, comp, ResolveAggroRadius(config) * comp.AggroRangeMultiplier) : null;
             }
 
             if (aggro != null)
@@ -505,7 +505,39 @@ public sealed class NpcBehaviorSystem
     }
 
     /// <summary>Whether this NPC ever attacks (wildlife that only grazes, vendors and the like don't)</summary>
-    public static bool CanFight(CharacterEntity npc) => npc.NpcMovement is { Passive: false } comp && IsCombatCapable(comp.Behavior);
+    public static bool CanFight(CharacterEntity npc) => npc.NpcMovement is { Passive: false } comp && (comp.ForceAggressive || IsCombatCapable(comp.Behavior));
+
+    /// <summary>Whether this NPC has a way to hurt someone: a gun that reaches, or an attack ability in its behaviors</summary>
+    public static bool HasAttack(CharacterEntity npc)
+    {
+        if (WeaponRange(npc) >= _rangedWeaponMinRange)
+        {
+            return true;
+        }
+
+        if (npc.NpcMovement?.Behavior is not { } config)
+        {
+            return false;
+        }
+
+        foreach (var behavior in new[] { config.BaseResolved, config.OffensiveResolved, config.DefensiveResolved })
+        {
+            if (behavior == null)
+            {
+                continue;
+            }
+
+            foreach (var ability in behavior.Abilities)
+            {
+                if (ability.Id != 0)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
 
     private static bool IsCombatCapable(NpcBehaviorConfig config)
     {
@@ -673,7 +705,7 @@ public sealed class NpcBehaviorSystem
             brain.SetState(NpcBrainState.Idle, now);
         }
 
-        if (comp.Passive || !IsCombatCapable(config))
+        if (comp.Passive || !(comp.ForceAggressive || IsCombatCapable(config)))
         {
             brain.Threat.Clear();
             return null;
@@ -782,7 +814,7 @@ public sealed class NpcBehaviorSystem
         {
             if (ally == npc || !ally.IsNpc || ally.NpcMovement is not { } allyComp || allyComp.Passive
                 || allyComp.Brain.State == NpcBrainState.Returning || allyComp.Brain.Threat.Contains(enemy.EntityId)
-                || _hostility.CanDamage(npc, ally) || !IsCombatCapable(allyComp.Behavior) || !IsValidTarget(ally, enemy))
+                || _hostility.CanDamage(npc, ally) || !(allyComp.ForceAggressive || IsCombatCapable(allyComp.Behavior)) || !IsValidTarget(ally, enemy))
             {
                 continue;
             }
