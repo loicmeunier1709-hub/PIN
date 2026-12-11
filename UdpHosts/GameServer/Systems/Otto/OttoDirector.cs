@@ -51,6 +51,7 @@ public sealed class OttoDirector
     private const float _rewardRange = 100f;
     private const ulong _guideMs = 300_000;             // the assistant's waypoint stays this long, or until reached
     private const float _busyRange = 200f;              // no second mission close to another one
+    private const float _waterMargin = 6f;              // no mission site or creature this close to water
     private const uint CrystiteId = 10;
     private const uint AccordMeritPoint = 80404;
     private const uint CrystiteResonator = 30412;
@@ -268,7 +269,9 @@ public sealed class OttoDirector
     {
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            if (OttoPlacement.SpotAround(_shard, _random, center, min, max, angle + (attempt * 2.1f), radius) is { } spot && !InTown(spot, _townRadius - 30f))
+            // Not in a town, and not in or at the edge of water (the terrain map from the world map: the collision has none)
+            if (OttoPlacement.SpotAround(_shard, _random, center, min, max, angle + (attempt * 2.1f), radius) is { } spot && !InTown(spot, _townRadius - 30f)
+                && _shard.Terrain?.WaterNear(spot, _waterMargin + radius) != true)
             {
                 return spot;
             }

@@ -99,6 +99,7 @@ public class Shard : IShard
         EntityMan = new EntityManager(this);
         EncounterMan = new EncounterManager(this);
         Population = new PopulationDirector(this);
+        Terrain = global::GameServer.Systems.Terrain.TerrainMap.Load(_content.Root, zoneId, logger);
         Otto = new global::GameServer.Systems.Otto.OttoDirector(this);
         WeaponSim = new WeaponSim(this);
         TurretSim = new TurretSystem(this);
@@ -137,6 +138,9 @@ public class Shard : IShard
     public PopulationDirector Population { get; }
 
     public global::GameServer.Systems.Otto.OttoDirector Otto { get; }
+
+    /// <summary>Where the water, forest, open land, sand and rock are, when the zone has a terrain map</summary>
+    public global::GameServer.Systems.Terrain.TerrainMap Terrain { get; }
 
     /// <summary>The SIN tower and first vehicle steps of Copacabana, in New Eden only</summary>
     public global::GameServer.Systems.Story.SinTowerMission Story { get; private set; }
